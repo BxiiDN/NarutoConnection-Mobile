@@ -17,13 +17,14 @@ lld-link /nologo /entry:m6_entry /subsystem:console /nodefaultlib /base:0x140000
     /out:"$OUT/m6_test.exe" "$OUT/m6_test.o" "$OUT/m6_tls.o" "$OUT/kernel32.lib" "$OUT/crt.lib"
 ROOTS=$("$PY" -c "import pefile,sys;p=pefile.PE(sys.argv[1]);print(' '.join(hex(p.OPTIONAL_HEADER.ImageBase+e.address) for e in p.DIRECTORY_ENTRY_EXPORT.symbols))" "$OUT/m6_test.exe")
 "$PY" "$P/x64recomp.py" --any-pe "$OUT/m6_test.exe" "$OUT/m6_recomp.c" $ROOTS | tail -1
+python3 "$P/w32/gen_api.py" >/dev/null
 CF=(-O2 -ffp-contract=off -fno-fast-math -w -I"$P" -I"$P/w32" -DRT_IDENTITY -DW32_MT)
 case "$VARIANT" in
   normal) CF+=(-DRT_TSO);;
   noatomic) CF+=(-DRT_TSO -DRT_ATOMIC_OFF);;
   notso) ;;
 esac
-SRC=("$HERE/m6_rec.c" "$P/recomp_rt.c" "$P/w32/w32_rec.c" "$P/w32/w32.c" "$P/w32/w32_mt.c" "$OUT/m6_recomp.c")
+SRC=("$HERE/m6_rec.c" "$P/recomp_rt.c" "$P/w32/w32_rec.c" "$P/w32/w32.c" "$P/w32/w32_mt.c" "$P"/w32/api_*.c "$OUT/m6_recomp.c")
 cc "${CF[@]}" -o "$OUT/m6_host_$VARIANT" "${SRC[@]}" -lm -lpthread
 "$NDK_BIN/aarch64-linux-android29-clang" "${CF[@]}" -march=armv8.2-a+rcpc -fPIE -pie -o "$OUT/m6_arm64_$VARIANT" "${SRC[@]}" -lm
 echo "== host x86-64 ($VARIANT)"; "$OUT/m6_host_$VARIANT" "$OUT/m6_test.exe" || true

@@ -24,7 +24,7 @@ CF=($OPT -ffp-contract=off -fno-fast-math -w -fPIE -I"$P" -I"$P/w32" -I"$HERE" -
 [[ "$MEM" == identity ]] && CF+=(-DRT_IDENTITY)
 # MT=1: lapisan thread nyata (w32_mt.c), atomik nyata dan model memori TSO
 EXTRA_SRC=()
-if [[ "${MT:-0}" == 1 ]]; then CF+=(-DRT_TSO -DW32_MT); EXTRA_SRC=("$P/w32/w32_mt.c" "$P/w32/w32_fs.c"); MEM="${MEM}_mt"; [[ "$TARGET" == device ]] && CF+=(-march=armv8.2-a+rcpc); fi
+if [[ "${MT:-0}" == 1 ]]; then CF+=(-DRT_TSO -DW32_MT); python3 "$P/w32/gen_api.py" >/dev/null; EXTRA_SRC=("$P/w32/w32_mt.c" "$P"/w32/api_*.c); MEM="${MEM}_mt"; [[ "$TARGET" == device ]] && CF+=(-march=armv8.2-a+rcpc); fi
 OBJ="$OUT/objcache_${TARGET}_${MEM}"; mkdir -p "$OBJ"
 export CC_ARM OUT OBJ CF_STR="${CF[*]}" RT_H="$P/recomp_rt.h"
 compile_arm() {
@@ -40,7 +40,7 @@ for f in "$HERE/init_rec.c" "$P/w32/w32_rec.c" "$P/w32/w32.c" "$P/recomp_rt.c" "
   "$CC_ARM" "${CF[@]}" -c -o "$OBJ/$(basename "$f").o" "$f"
 done
 BIN="$OUT/start_${TARGET}_${MEM}"
-"$CC_ARM" -fPIE -pie -o "$BIN" "$OBJ"/{init_rec.c,w32_rec.c,w32.c,recomp_rt.c,start_recomp.c}.o $( [[ ${#EXTRA_SRC[@]} -gt 0 ]] && echo "$OBJ/w32_mt.c.o $OBJ/w32_fs.c.o") $objs -lm $( [[ "$TARGET" == host ]] && echo -lpthread)
+"$CC_ARM" -fPIE -pie -o "$BIN" "$OBJ"/{init_rec.c,w32_rec.c,w32.c,recomp_rt.c,start_recomp.c}.o $(for f in "${EXTRA_SRC[@]}"; do echo "$OBJ/$(basename "$f").o"; done) $objs -lm $( [[ "$TARGET" == host ]] && echo -lpthread)
 echo "build $TARGET/$MEM: $(( $(date +%s) - t0 )) s, $(stat -c %s "$BIN") byte, $(echo "$objs" | wc -w) part"
 if [[ "$TARGET" == host ]]; then
   t=$(date +%s%N); NSCM_XC_LIMIT=$N "$BIN" "${HOST_EXE:?HOST_EXE=path NSUNSC.exe}" start > "$OUT/dev_${TARGET}_${MEM}.txt" 2> "$OUT/run.err" && rc=0 || rc=$?

@@ -293,6 +293,8 @@ static void event_set(cpu_t *c, uint64_t h, int v, const char *fn) {
     pthread_mutex_unlock(&g_mx);
 }
 void w32_mt_signal_event(cpu_t *c, uint64_t h) { event_set(c, h, 1, "OVERLAPPED.hEvent"); }
+cpu_t *rt_current(void);
+void w32_mt_signal_event_h(uint64_t h) { event_set(rt_current(), h, 1, "OVERLAPPED.hEvent"); }
 void imp_KERNEL32_SetEvent(cpu_t *c) { event_set(c, A(0), 1, "SetEvent"); RET32(1); }
 void imp_KERNEL32_ResetEvent(cpu_t *c) { event_set(c, A(0), 0, "ResetEvent"); RET32(1); }
 void imp_KERNEL32_CreateSemaphoreA(cpu_t *c) {

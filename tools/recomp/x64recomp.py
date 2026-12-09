@@ -577,7 +577,7 @@ class Emitter:
     F_KILL = {'shl', 'shr', 'sar', 'rol', 'ror', 'div', 'idiv', 'call', 'int'}
     F_ZF_ONLY = {'bsr', 'bsf'}
     F_NONE = {'mov', 'movabs', 'movzx', 'movsx', 'movsxd', 'lea', 'push', 'pop', 'not', 'xchg', 'nop', 'ret', 'jmp',
-              'int3', 'cdqe', 'cwde', 'cdq', 'cqo', 'movups', 'movaps', 'movdqu', 'movdqa', 'movsd', 'movss',
+              'int3', 'cdqe', 'cwde', 'cdq', 'cqo', 'movups', 'movaps', 'movupd', 'movapd', 'movdqu', 'movdqa', 'movsd', 'movss',
               'movd', 'movq', 'xorps', 'xorpd', 'pxor', 'andps', 'andpd', 'pand', 'orps', 'orpd', 'por',
               'andnps', 'andnpd', 'pandn', 'lddqu', 'prefetcht0', 'prefetcht1', 'prefetcht2', 'prefetchnta',
               'addss', 'subss', 'mulss', 'divss', 'maxss', 'minss', 'sqrtss', 'addsd', 'subsd', 'mulsd', 'divsd',
@@ -696,8 +696,8 @@ class Emitter:
     def sse(self, i, m, ops):
         """Pemindahan data & operasi bitwise SSE (tanpa aritmetika float): hasil bit-per-bit pasti."""
         d, sx = (self.xr(ops[0]), self.xr(ops[1])) if len(ops) == 2 else (None, None)
-        if m in ('movups', 'movdqu', 'lddqu', 'movaps', 'movdqa'):
-            al = m in ('movaps', 'movdqa')
+        if m in ('movups', 'movdqu', 'lddqu', 'movaps', 'movdqa', 'movupd', 'movapd'):   # *pd = *ps untuk pemindahan (bit sama)
+            al = m in ('movaps', 'movdqa', 'movapd')
             if d is not None and sx is not None:
                 return f"c->x[{d}][0] = c->x[{sx}][0]; c->x[{d}][1] = c->x[{sx}][1];"
             if d is not None and ops[1].type == X.X86_OP_MEM:
@@ -921,7 +921,7 @@ class Emitter:
 
     def one_plain(self, i, m, ops):
         w = ops[0].size * 8 if ops else 0
-        if m in ('movups', 'movdqu', 'lddqu', 'movaps', 'movdqa', 'movss', 'movd', 'movq', 'xorps', 'xorpd', 'pxor',
+        if m in ('movups', 'movdqu', 'lddqu', 'movaps', 'movdqa', 'movupd', 'movapd', 'movss', 'movd', 'movq', 'xorps', 'xorpd', 'pxor',
                  'andps', 'andpd', 'pand', 'orps', 'orpd', 'por', 'andnps', 'andnpd', 'pandn') or (m == 'movsd' and ops):
             return self.sse(i, m, ops)
         if m.startswith('prefetch'):

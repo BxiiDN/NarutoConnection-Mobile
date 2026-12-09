@@ -350,6 +350,45 @@ direktori), `ReadFile/WriteFile` (sinkron, atau dengan OVERLAPPED: offset dari s
 Host dan Pad 6: **8/8 OK**, DIGEST sama `84f93f77…`, akar game tidak berubah. Startup game sampai WinMain dengan
 `w32_mt.c` + `w32_fs.c` ditautkan: tetap identik dengan x86 di Pad 6.
 
+## Impor satu sumber dan M8: kesesuaian terhadap Windows asli (10 Des 2026)
+
+**Satu sumber.** Impor baru ditulis sekali di `w32/api_*.c` sebagai fungsi C bertipe nyata dengan penanda
+`/*@ DLL Nama */`. `w32/gen_api.py` menghasilkan `w32/api_gen.c`: wrapper `imp_*` untuk hasil rekompilasi (argumen
+ABI Windows x64 dari `cpu_t`, float/double di xmm) dan tabel bind `ms_abi` untuk referensi x86 (`-DW32_REF`).
+Memori guest = memori host di mode identity dan di referensi, jadi pointer dipakai langsung. Error terakhir dan
+errno ada di TEB thread pemanggil (`gs:[0x68]`, TEB+0xF000). `w32_env` memegang nilai lingkungan (jam, locale,
+memori, disk): bawaan deterministik untuk uji, launcher mengisi nilai nyata.
+
+| File | Isi |
+|---|---|
+| `api_fs.c` | sistem file (port `w32_fs.c`, kini juga dipakai referensi x86), file mapping baca, INI `GetPrivateProfile*` |
+| `api_kernel32.c` | direktori kerja, command line, waktu sistem/FILETIME, zona waktu, locale/LCID, `MultiByteToWideChar`/`WideCharToMultiByte`, memori/disk, versi, modul |
+| `api_crt.c` | ctype, string sempit/lebar, `_s` (pelanggaran = trap seperti invalid parameter handler), strtol/strtod dkk (long 32 bit), itoa, rand (LCG MSVC), qsort/bsearch_s (pembanding guest), errno, getenv, locale "C" |
+| `api_math.c` | 43 fungsi math; aturan NaN x86 (NaN yang dihasilkan = indefinite negatif) |
+| `api_time.c` | `_time64`, clock, gmtime/localtime/mkgmtime/mktime, `_ftime64`, strftime |
+
+**Survei setelah WinMain** (`init/survey_winmain.sh`): `NSUNSC.exe` x86 asli dijalankan melewati WinMain dengan
+lapisan ini. WinMain memanggil `GetCurrentDirectoryW`, `lstrcatW`, `GetPrivateProfileIntW` (berhasil), lalu
+`SteamAPI_RestartAppIfNecessary` dan berhenti di sana: tidak ada klien Steam di PC Linux maupun Android, dan
+Steamworks tidak dipalsukan. Komponen setelah titik itu diuji terpisah.
+
+**Uji M8** (`m8/run_m8.sh [--device]`): PE uji milik proyek dijalankan di **Windows asli** (dari WSL, KERNEL32/UCRT
+sungguhan) sebagai acuan, lalu sebagai kode hasil rekompilasi di host dan Pad 6; `compare.py` membandingkan.
+
+| | Nilai eksak sama dengan Windows | Matematika transenden (299 nilai) |
+|---|---|---|
+| host x86-64 (glibc) | **3332/3332** | 284 identik bit, maks 1 ULP |
+| Pad 6 ARM64 (bionic) | **3332/3332** | 287 identik bit, maks 1 ULP |
+
+Perbedaan yang ditemukan uji ini lalu diperbaiki sesuai perilaku Windows yang terukur: tabel ctype "C" UCRT
+(huruf tanpa bit `_ALPHA`), `strtol("0x")` tanpa konversi, strtod tanpa ERANGE untuk subnormal dan NaN UCRT
+`0x7fff…`, batas `_gmtime64_s` ±12 jam dan `tm_wday` untuk waktu negatif, `strftime` `%c`/`%#x`/`%#d`, bit 63
+`VerSetConditionMask`, pemulihan galat UTF-8 Windows (lead + byte kedua di luar rentang ketat = satu U+FFFD),
+surrogate ke ANSI per unit, dan **NaN ARM64 vs x86** (`sqrtf(-1)`: Windows `0xffc00000`, bionic `0x7fc00000`).
+Lifter: `movapd`/`movupd` ditambahkan (alias pemindahan `movaps`/`movups`).
+M6, M7, dan startup sampai WinMain (Pad 6, mode MT) tetap identik; referensi x86 dengan lapisan baru menghasilkan
+`ref.txt` yang sama byte per byte.
+
 ## Peta hambatan menuju inisialisasi game (bukti kode)
 
 Enam ditambah tujuh fungsi yang lolos **tidak** berarti exe dapat dikonversi. Angka berikut diukur pada exe di atas.

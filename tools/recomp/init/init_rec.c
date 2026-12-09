@@ -72,6 +72,11 @@ int main(int argc, char **argv) {
     const char *lim = getenv("NSCM_XC_LIMIT");
     w32_config_t cfg = { 8, 0x1000, 0xF00, lim ? strtoll(lim, 0, 0) : -1 };
     w32_rec_init(&C, &cfg);
+    {   /* akar game = folder exe (atau NSCM_GAME_ROOT); folder save = NSCM_SAVE_DIR (tanpa: tidak ada folder tulis) */
+        void w32_fs_config(const char *, const char *) __attribute__((weak)); char root[1024]; const char *r = getenv("NSCM_GAME_ROOT");
+        if (r) snprintf(root, sizeof root, "%s", r); else { snprintf(root, sizeof root, "%s", argv[1]); char *sl = strrchr(root, '/'); if (sl) *sl = 0; else snprintf(root, sizeof root, "."); }
+        if (w32_fs_config) w32_fs_config(root, getenv("NSCM_SAVE_DIR"));
+    }
 #ifdef W32_MT
     { void w32_mt_init(cpu_t *, uint32_t); w32_mt_init(&C, cfg.thread_id); }   /* thread utama = GetCurrentThreadId konfigurasi */
 #endif

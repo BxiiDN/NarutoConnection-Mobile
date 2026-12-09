@@ -54,6 +54,7 @@ int main(int argc, char **argv) {
     rt_cpu_init(&C); recomp_init(&C);
     if (rt_map(TEB, 0x10000, 1)) { fprintf(stderr, "rt_map TEB gagal\n"); return 2; }
     C.gs_base = TEB;
+    C.r[4] = GUEST_STACK_TOP - 0x1000 - 8;   /* seperti di dalam fungsi: rsp = 8 mod 16, panggilan berikut sejajar ABI x64 */
     w32_config_t cfg = { 8, 0x1000, 0xF00, -1 };
     w32_rec_init(&C, &cfg);
     w32_mt_init(&C, cfg.thread_id);

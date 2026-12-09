@@ -29,6 +29,7 @@ static slot_t g_pages[1u << HBITS];
 
 static _Thread_local cpu_t *g_cur;
 void rt_set_current(cpu_t *c) { g_cur = c; }
+cpu_t *rt_current(void) { return g_cur; }
 rt_stat_t rt_stat;
 #ifdef RT_IDENTITY
 volatile int rt_split_lock;

@@ -1,0 +1,13 @@
+LIBRARY KERNEL32.dll
+EXPORTS
+GetStdHandle
+WriteFile
+lstrcatW
+MultiByteToWideChar
+WideCharToMultiByte
+FileTimeToSystemTime
+SystemTimeToFileTime
+VerSetConditionMask
+GetLastError
+SetLastError
+ExpandEnvironmentStringsA
