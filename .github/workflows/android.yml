@@ -10,6 +10,46 @@ permissions:
   contents: write
 
 jobs:
+  native-arm64:
+    # Runs the native parser + Vulkan probe code on a real ARM64 (aarch64) CPU.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain + Mesa lavapipe
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake g++ libvulkan-dev mesa-vulkan-drivers > /dev/null
+      - name: nscore tests on aarch64 (ASan/UBSan)
+        run: |
+          uname -m | tee arm64-tests.log
+          python3 tests/host/make_fixtures.py /tmp/fx
+          cmake -S tests/host -B /tmp/hb -DCMAKE_BUILD_TYPE=Debug
+          cmake --build /tmp/hb -j 2
+          set -o pipefail
+          /tmp/hb/test_nscore /tmp/fx 2>&1 | tee -a arm64-tests.log
+      - name: Vulkan probe on aarch64 (lavapipe, synthetic)
+        run: |
+          set -o pipefail
+          VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1) /tmp/hb/test_vkprobe 16 2>&1 | tee vkprobe-arm64.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm64-native-test-logs
+          path: |
+            arm64-tests.log
+            vkprobe-arm64.json
+      - name: Push ARM64 test logs to branch ci-logs-arm64
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          set +e
+          tmp=$(mktemp -d); cp arm64-tests.log vkprobe-arm64.json "$tmp/" 2>/dev/null
+          echo "${{ github.sha }} run ${{ github.run_number }} ${{ job.status }}" > "$tmp/RUN.txt"
+          cd "$tmp" && git init -q && git checkout -q -b ci-logs-arm64
+          git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"
+          git add -A && git commit -q -m "ARM64 test logs run ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-logs-arm64
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60

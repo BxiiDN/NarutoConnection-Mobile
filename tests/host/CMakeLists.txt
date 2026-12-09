@@ -8,3 +8,13 @@ add_executable(test_nscore test_nscore.cpp
 target_include_directories(test_nscore PRIVATE ${NSCORE})
 target_compile_options(test_nscore PRIVATE -Wall -Wextra -fsanitize=address,undefined -g)
 target_link_options(test_nscore PRIVATE -fsanitize=address,undefined)
+
+# Optional: Vulkan probe against the host loader (lavapipe in CI).
+find_package(Vulkan QUIET)
+if(Vulkan_FOUND)
+    set(VKP ${CMAKE_CURRENT_SOURCE_DIR}/../../app/src/main/cpp/vkprobe)
+    add_executable(test_vkprobe probe_main.cpp ${VKP}/vk_probe.cpp ${NSCORE}/io.cpp)
+    target_include_directories(test_vkprobe PRIVATE ${VKP} ${Vulkan_INCLUDE_DIRS})
+    target_compile_options(test_vkprobe PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+    target_link_libraries(test_vkprobe PRIVATE dl)
+endif()
