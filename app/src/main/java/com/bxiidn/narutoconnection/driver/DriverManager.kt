@@ -65,7 +65,9 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
             "libdmabufheap.so", "libEGL.so", "libGLESv2.so", "libvulkan.so", "libgsl.so", "libllvm-glnext.so",
             "libadreno_utils.so", "libbase.so", "libhidlbase.so", "libdrm.so", "libexpat.so", "libui.so",
         )
-        private val DRIVER_EXPORTS = arrayOf("vk_icdGetInstanceProcAddr", "vkGetInstanceProcAddr", "vk_icdNegotiateLoaderICDInterfaceVersion")
+        // HMI = Android Vulkan HAL module (hwvulkan): the form libvulkan.so loads as vulkan.<board>.so, which is what
+        // libadrenotools redirects. Turnip builds for Android export only HMI; desktop-style ICDs export vk_icd*.
+        private val DRIVER_EXPORTS = arrayOf("vk_icdGetInstanceProcAddr", "vkGetInstanceProcAddr", "vk_icdNegotiateLoaderICDInterfaceVersion", "HMI")
     }
 
     fun list(): List<DriverPackage> =
@@ -133,8 +135,9 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
         v.put("elf", elf)
         if (!elf.optBoolean("valid")) problems.put("ELF tidak valid: ${elf.optString("error")}")
         val found = elf.optJSONArray("foundExports")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-        if (found.none { it == "vk_icdGetInstanceProcAddr" || it == "vkGetInstanceProcAddr" })
-            problems.put("Tidak mengekspor vk_icdGetInstanceProcAddr/vkGetInstanceProcAddr — bukan driver Vulkan.")
+        if (found.none { it == "vk_icdGetInstanceProcAddr" || it == "vkGetInstanceProcAddr" || it == "HMI" })
+            problems.put("Tidak mengekspor HMI (modul HAL Vulkan Android) maupun vk_icdGetInstanceProcAddr — bukan driver Vulkan.")
+        if ("HMI" in found) notes.put("Modul HAL Vulkan Android (HMI), format yang dimuat libvulkan/adrenotools.")
         val needed = elf.optJSONArray("needed")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
         val bundled = dir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
         val unknown = needed.filter { it !in ANDROID_SYSTEM_LIBS && it !in bundled }
