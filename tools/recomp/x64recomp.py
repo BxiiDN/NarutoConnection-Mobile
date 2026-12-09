@@ -29,6 +29,7 @@ import re
 import pefile
 from capstone import Cs, CS_ARCH_X86, CS_MODE_64
 from capstone import x86_const as X
+from eh_meta import EhMeta, SETJMP_NAMES, THROW_NAMES, KIND as EH_KIND
 
 EXPECTED_SHA256 = "cecf0405b5ac00b9b9c95e8ff594bde5f8543413b6308f74991c701218b20d1e"
 
@@ -202,6 +203,7 @@ class FuncLifter:
         self.icalls = []          # va call tidak langsung
         self.itails = []          # va jmp tidak langsung (tail call)
         self.bad = {}             # va -> alasan (hanya --partial)
+        self.resume = set()       # label tempat runtime EH/longjmp melanjutkan eksekusi (catch, __except, setjmp)
         self._lin = None
 
     def disasm_at(self, va):
@@ -232,6 +234,15 @@ class FuncLifter:
             IMPORTS_USED.add(self.import_thunk)
             return
         work = [self.entry]
+        if EH is not None:
+            try:
+                eroots, eres = EH.for_function(self.entry)
+            except ValueError as e:
+                raise LiftError(str(e))
+            self.callees |= eroots          # funclet catch/unwind, destruktor, filter -> dilift sebagai fungsi
+            self.resume |= eres
+            self.labels |= eres
+            work += sorted(eres)
         while work:
             va = work.pop()
             while va not in self.insns and va not in self.bad:
@@ -281,6 +292,14 @@ class FuncLifter:
                         self.callees.add(t)
                 if m == 'call':
                     slot = self.iat_slot(i)
+                    if EH is not None:
+                        imp = slot or (EH.thunk_import(i.operands[0].imm) if i.operands[0].type == X.X86_OP_IMM else None)
+                        if imp and imp[1] in THROW_NAMES:
+                            self.throws = True
+                        if imp and imp[1] in SETJMP_NAMES:
+                            # longjmp kembali ke alamat setelah call setjmp
+                            self.resume.add(i.address + i.size)
+                            self.labels.add(i.address + i.size)
                     if slot:
                         IMPORTS_USED.add(slot)
                     elif i.operands[0].type == X.X86_OP_IMM:
@@ -298,6 +317,16 @@ class FuncLifter:
                             self.tables.add(self.img.code_ptr_slots[t + 8 * q])
                             q += 1
                 va = i.address + i.size
+
+        if EH is not None and getattr(self, 'throws', False):
+            # ThrowInfo yang dilempar fungsi ini (lea ke .rdata): destruktor & copy constructor -> akar
+            for i in list(self.insns.values()):
+                if i.mnemonic == 'lea' and i.operands[1].type == X.X86_OP_MEM and self.md.reg_name(i.operands[1].mem.base) == 'rip':
+                    t = (i.address + i.size + i.operands[1].mem.disp) & 0xFFFFFFFFFFFFFFFF
+                    if not self.img.is_exec(t):
+                        r = EH.throwinfo_roots(t)
+                        if r:
+                            self.callees |= r
 
     # ---------- jump table ----------
     def linear(self):
@@ -439,6 +468,7 @@ class FuncLifter:
 
 
 KNOWN_ENTRIES = set()
+EH = None
 IMPORTS_USED = set()
 PARTIAL_TRAPS = []
 
@@ -619,6 +649,12 @@ class Emitter:
             return "\n".join(o)
         order = sorted(f.insns)
         self.valid_in = self.flag_dataflow()
+        if f.resume:
+            # Badan fungsi terpisah dari pembungkus yang memasang titik pendaratan (sigsetjmp) untuk runtime EH:
+            # runtime memulihkan konteks guest lalu siglongjmp ke pembungkus, yang masuk lagi ke badan di label resume.
+            o[0] = f"static void b_{f.entry:x}(cpu_t *c, uint64_t _cont) {{"
+            cases = " ".join(f"case 0x{t:x}ull: goto L_{t:x};" for t in sorted(f.resume))
+            o.append(f"  if (_cont) switch (_cont) {{ {cases} default: rt_trapf(c, \"lanjutan EH 0x%llx bukan label resume fungsi 0x{f.entry:x}\", (unsigned long long)_cont); }}")
         for idx, va in enumerate(order):
             i = f.insns[va]
             if va in f.labels:
@@ -648,6 +684,9 @@ class Emitter:
                 o.append(f"  goto L_{va + i.size:x};")
                 f.labels.add(va + i.size)
         o.append("}")
+        if f.resume:
+            o.append(f"void f_{f.entry:x}(cpu_t *c) {{ rt_ehrec _r; rt_eh_link(c, &_r, 0x{f.entry:x}ull); "
+                     f"if (sigsetjmp(_r.jb, 0)) b_{f.entry:x}(c, rt_eh_landed(&_r)); else b_{f.entry:x}(c, 0); rt_eh_unlink(c, &_r); }}")
         return "\n".join(o)
 
     def flag_dataflow(self):
@@ -1250,6 +1289,8 @@ def main():
     exe, out = args[0], args[1]
     roots = [int(a, 16) for a in args[2:]] + extra_roots
     img = Image(exe, any_pe)
+    global EH
+    EH = EhMeta(img) if img.pe.OPTIONAL_HEADER.DATA_DIRECTORY[3].Size else None
     md = Cs(CS_ARCH_X86, CS_MODE_64)
     md.detail = True
     KNOWN_ENTRIES.update(roots)
@@ -1351,6 +1392,15 @@ def main():
             fo.write(f'  {{0x{va:x}ull, "{sl[0]}!{sl[1]}", {imp_symbol(sl)}}},\n')
         fo.write("  {0, 0, 0}\n};\n")
         fo.write(f"#define NFUNCS {len(all_entries)}\n#define NIMPORTS {len(iat)}\n")
+        # Untuk runtime EH (rt_eh.c): letak .pdata dan jenis setiap handler bahasa di image asli.
+        ex = img.pe.OPTIONAL_HEADER.DATA_DIRECTORY[3]
+        fo.write(f"const rt_eh_image_t rt_eh_image = {{0x{img.base:x}ull, 0x{img.pe.OPTIONAL_HEADER.SizeOfImage:x}u, "
+                 f"0x{img.base + ex.VirtualAddress:x}ull, {ex.Size // 12}u}};\n")
+        hk = sorted(EH.handler_kind.items()) if EH else []
+        fo.write(f"const unsigned rt_eh_nkinds = {len(hk)};\nconst rt_eh_kind_t rt_eh_kinds[] = {{\n")
+        for va, k in hk:
+            fo.write(f"  {{0x{va:x}ull, {EH_KIND.get(k, 255)}}},\n")
+        fo.write("  {0, 0}\n};\n")
         fo.write("""
 void recomp_init(cpu_t *c) {
     (void)c;

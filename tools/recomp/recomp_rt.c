@@ -456,3 +456,6 @@ void sha256_final(sha256_ctx *s, uint8_t out[32]) {
     for (int i = 0; i < 8; i++) { out[4*i] = (uint8_t)(s->h[i] >> 24); out[4*i+1] = (uint8_t)(s->h[i] >> 16); out[4*i+2] = (uint8_t)(s->h[i] >> 8); out[4*i+3] = (uint8_t)s->h[i]; }
 }
 void sha256(const uint8_t *data, size_t len, uint8_t out[32]) { sha256_ctx s; sha256_init(&s); sha256_update(&s, data, len); sha256_final(&s, out); }
+
+/* Runtime exception x64 (C++ FH3/FH4, SEH, setjmp/longjmp, API unwind): satu unit dengan runtime agar setiap build memakainya. */
+#include "rt_eh.c"

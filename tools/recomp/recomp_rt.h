@@ -22,7 +22,27 @@ typedef struct {
     uint64_t x[16][2];        /* xmm0..15 (128-bit, little-endian: [0]=bit 0..63) */
     uint64_t gs_base;         /* alamat TEB guest; 0 = belum ada TEB */
     uint64_t last_done;       /* fungsi terakhir yang selesai (ret) -- untuk laporan */
+    void *eh_top;             /* rantai titik pendaratan EH (rt_ehrec) thread ini */
+    void *eh_catch;           /* catch C++ yang sedang aktif (rt_eh.c) */
 } cpu_t;
+
+/* Titik pendaratan EH/longjmp: dipasang pembungkus fungsi yang punya label resume (catch, __except,
+   setelah setjmp). Runtime EH (rt_eh.c) mencocokkan frame guest target (fungsi + rsp masuk), memulihkan
+   register guest, lalu siglongjmp ke sini; pembungkus memasuki lagi badan fungsi di label lanjutan. */
+#include <setjmp.h>
+typedef struct rt_ehrec {
+    struct rt_ehrec *next;
+    uint64_t func, entry_rsp, cont;
+    uint32_t csn;
+    sigjmp_buf jb;
+} rt_ehrec;
+static inline void rt_eh_link(cpu_t *c, rt_ehrec *r, uint64_t func) {
+    r->next = (rt_ehrec *)c->eh_top; r->func = func; r->entry_rsp = c->r[4]; r->csn = c->csn; r->cont = 0; c->eh_top = r;
+}
+static inline void rt_eh_unlink(cpu_t *c, rt_ehrec *r) { c->eh_top = r->next; }
+uint64_t rt_eh_landed(rt_ehrec *r);
+typedef struct { uint64_t va; uint8_t kind; } rt_eh_kind_t;            /* 0 tanpa EH, 3 FH3, 4 FH4, 5 SEH, 255 ? */
+typedef struct { uint64_t base; uint32_t size; uint64_t pdata; uint32_t npdata; } rt_eh_image_t;
 
 typedef void (*rt_fn)(cpu_t *);
 /* Penghitung mekanisme (bukti bahwa jalur tidak langsung benar-benar dieksekusi). */

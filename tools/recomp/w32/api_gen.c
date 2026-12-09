@@ -187,6 +187,9 @@ API i64 t__mkgmtime64(void *);
 API i64 t__mktime64(void *);
 API void t__ftime64(void *);
 API u64 t_strftime(void *, u64, void *, void *);
+API void v_std_exception_copy(void *, void *);
+API void v_std_exception_destroy(void *);
+API void v_std_type_info_destroy_list(void *);
 const w32_api_bind_t W32_API_BIND[] = {
     { "api-ms-win-crt-runtime-l1-1-0", "_errno", P(c__errno) },
     { "api-ms-win-crt-string-l1-1-0", "isdigit", P(c_isdigit) },
@@ -373,6 +376,9 @@ const w32_api_bind_t W32_API_BIND[] = {
     { "api-ms-win-crt-time-l1-1-0", "_mktime64", P(t__mktime64) },
     { "api-ms-win-crt-time-l1-1-0", "_ftime64", P(t__ftime64) },
     { "api-ms-win-crt-time-l1-1-0", "strftime", P(t_strftime) },
+    { "VCRUNTIME140", "__std_exception_copy", P(v_std_exception_copy) },
+    { "VCRUNTIME140", "__std_exception_destroy", P(v_std_exception_destroy) },
+    { "VCRUNTIME140", "__std_type_info_destroy_list", P(v_std_type_info_destroy_list) },
     { 0, 0, 0 } };
 #else
 #include "recomp_rt.h"
@@ -750,4 +756,10 @@ API void t__ftime64(void *);
 void imp_api_ms_win_crt_time_l1_1_0__ftime64(cpu_t *c) { t__ftime64((void *)(uintptr_t)rt_arg(c, 0)); }
 API u64 t_strftime(void *, u64, void *, void *);
 void imp_api_ms_win_crt_time_l1_1_0_strftime(cpu_t *c) { c->r[0] = (uint64_t)t_strftime((void *)(uintptr_t)rt_arg(c, 0), (u64)rt_arg(c, 1), (void *)(uintptr_t)rt_arg(c, 2), (void *)(uintptr_t)rt_arg(c, 3)); }
+API void v_std_exception_copy(void *, void *);
+void imp_VCRUNTIME140___std_exception_copy(cpu_t *c) { v_std_exception_copy((void *)(uintptr_t)rt_arg(c, 0), (void *)(uintptr_t)rt_arg(c, 1)); }
+API void v_std_exception_destroy(void *);
+void imp_VCRUNTIME140___std_exception_destroy(cpu_t *c) { v_std_exception_destroy((void *)(uintptr_t)rt_arg(c, 0)); }
+API void v_std_type_info_destroy_list(void *);
+void imp_VCRUNTIME140___std_type_info_destroy_list(cpu_t *c) { v_std_type_info_destroy_list((void *)(uintptr_t)rt_arg(c, 0)); }
 #endif

@@ -389,6 +389,51 @@ Lifter: `movapd`/`movupd` ditambahkan (alias pemindahan `movaps`/`movups`).
 M6, M7, dan startup sampai WinMain (Pad 6, mode MT) tetap identik; referensi x86 dengan lapisan baru menghasilkan
 `ref.txt` yang sama byte per byte.
 
+## M9: penanganan exception x64 (10 Des 2026)
+
+Game memakai exception C++ secara nyata: 17.918 fungsi ber-`__CxxFrameHandler4` (588 dengan blok try,
+590 funclet catch), 557 fungsi `__CxxFrameHandler3`, 17 fungsi SEH (`__C_specific_handler`), 695 panggilan
+`_CxxThrowException`, 16 `setjmp`, 2 `longjmp`. Semua handler dikenali dari `.pdata`/`.xdata` (termasuk pembungkus
+GS lokal `__GSHandlerCheck_EH4`/`_EH`/`_SEH` yang dikenali dari kode yang dipanggilnya).
+
+**Lifter** (`eh_meta.py`): membaca FuncInfo FH4 (format terkompresi `ehdata4_export.h`) dan FH3, lalu
+(1) funclet catch/unwind, destruktor `DtorWithObj`, filter, handler `__finally`, dan fungsi yang dirujuk
+`ThrowInfo` (destruktor objek, copy constructor `CatchableType`; semuanya RVA tanpa relokasi) dijadikan akar;
+(2) alamat lanjut setelah catch (metadata FH4 atau `lea rax, [lanjutan]` di funclet), target `__except`, dan alamat
+setelah `call setjmp` menjadi **label resume**. Fungsi berlabel resume dibagi menjadi badan `b_X(c, cont)` dan
+pembungkus `f_X` yang memasang titik pendaratan (`rt_ehrec`, `sigsetjmp`).
+
+**Runtime** (`rt_eh.c`, satu unit dengan `recomp_rt.c`): unwinder virtual mengikuti unwind code x64 di memori stack
+guest (alamat kembali dan register nonvolatil yang disimpan kode asli, termasuk xmm6–15), lalu urutan vcruntime x64:
+fase 1 mencari catch (state IP→state, rentang try, kecocokan tipe per nama `TypeDescriptor`, const/volatile/
+reference, `catch(...)`), fase 2 membangun objek catch (salin sederhana, copy constructor, basis virtual
+`__AdjustPointer`), menjalankan destruktor frame dalam→luar, unwind frame target sampai `tryLow`, memanggil funclet
+catch (rdx = establisher frame), menghancurkan objek exception kecuali di-rethrow atau masih dipegang catch luar,
+memulihkan konteks frame target, lalu `siglongjmp` ke pembungkus fungsi target yang masuk lagi di label lanjutan.
+`throw;` memakai catch aktif per thread; exception yang keluar dari funclet catch melanjutkan pencarian di frame induk
+dengan state `catchHigh` (unwind dari `tryLow`). `setjmp`/`longjmp` (`_JUMP_BUFFER` x64, unwind frame antara bila
+`Frame != 0`), `RtlCaptureContext`/`RtlLookupFunctionEntry`/`RtlVirtualUnwind`, `__std_exception_copy/destroy`.
+Exception yang tidak tertangkap, `noexcept`, dan exception dari destruktor saat unwind = trap (Windows memanggil
+`std::terminate`). Filter `__except` berupa fungsi belum didukung untuk exception C++ (trap dengan alamat); 17
+fungsi SEH game memakai konstanta `EXCEPTION_EXECUTE_HANDLER` atau hanya `__finally`.
+
+**Uji M9** (`m9/run_m9.sh [--device]`): PE uji milik proyek dikompilasi **MSVC** (`cl` 19.44, `/O2 /EHs /GS`, satu
+unit `/d2FH4-` untuk FH3, satu unit C untuk SEH dan setjmp), dijalankan di Windows asli sebagai acuan, lalu dilift dan
+dijalankan di host dan Pad 6. Isi uji: catch berdasarkan nilai/reference/pointer/`...`, hierarki 3 tingkat, basis
+virtual, `std::exception`/`bad_alloc`, rethrow (1 dan 2 tingkat), exception baru di dalam catch, try di dalam catch,
+exception keluar dari catch yang punya objek lokal, 300 iterasi lewat fungsi ber-cookie GS, panggilan tidak langsung,
+FH3↔FH4 dua arah, exception C++ melewati `__except`/`__finally`, 5 kali `longjmp`, jalan stack dengan API unwind,
+dan dua thread yang masing-masing melempar 400 exception (TLS statis `__declspec(thread)`).
+Urutan kejadian (konstruktor, copy, destruktor, catch) dibandingkan baris demi baris:
+
+| | Hasil |
+|---|---|
+| host x86-64 | **IDENTIK**, 782/782 kejadian |
+| Pad 6 ARM64 | **IDENTIK**, 782/782 kejadian |
+
+Startup NSUNSC.exe sampai WinMain dengan lifter baru: 35.297 fungsi (+1.464 funclet dan destruktor), 0 stub gagal,
+state host IDENTIK dengan referensi x86, DIGEST `0d368754…` tidak berubah.
+
 ## Peta hambatan menuju inisialisasi game (bukti kode)
 
 Enam ditambah tujuh fungsi yang lolos **tidak** berarti exe dapat dikonversi. Angka berikut diukur pada exe di atas.
