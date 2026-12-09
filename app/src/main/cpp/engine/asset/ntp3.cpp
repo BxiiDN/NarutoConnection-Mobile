@@ -11,7 +11,7 @@ const char *texFormatName(TexFormat f) {
     switch (f) {
         case TexFormat::BC1: return "BC1"; case TexFormat::BC2: return "BC2"; case TexFormat::BC3: return "BC3";
         case TexFormat::BC4: return "BC4"; case TexFormat::BC5: return "BC5"; case TexFormat::RGB565: return "RGB565";
-        case TexFormat::RGBA4444: return "RGBA4444"; case TexFormat::A1RGB5: return "A1RGB5"; case TexFormat::RGBA8: return "RGBA8"; case TexFormat::BGRA8: return "BGRA8";
+        case TexFormat::ARGB4444: return "ARGB4444"; case TexFormat::A1RGB5: return "A1RGB5"; case TexFormat::RGBA8: return "RGBA8"; case TexFormat::BGRA8: return "BGRA8";
         default: return "?";
     }
 }
@@ -23,7 +23,7 @@ uint64_t texLevelSize(TexFormat f, uint32_t w, uint32_t h) {
     switch (f) {
         case TexFormat::BC1: case TexFormat::BC4: return bw * bh * 8;
         case TexFormat::BC2: case TexFormat::BC3: case TexFormat::BC5: return bw * bh * 16;
-        case TexFormat::RGB565: case TexFormat::RGBA4444: case TexFormat::A1RGB5: return uint64_t(w) * h * 2;
+        case TexFormat::RGB565: case TexFormat::ARGB4444: case TexFormat::A1RGB5: return uint64_t(w) * h * 2;
         case TexFormat::RGBA8: case TexFormat::BGRA8: return uint64_t(w) * h * 4;
         default: return 0;
     }
@@ -40,7 +40,7 @@ TexFormat nutFormat(uint8_t r) {
         //   6 -> fields 1|5|5|5 (bit 15 alone, then 14-10, 9-5, 4-0); 7 -> 4|4|4|4.
         // Which field is R/B (6) and which nibble is alpha (7) follows the RGB565 convention; NOT yet verified.
         case 6: return TexFormat::A1RGB5;
-        case 7: return TexFormat::RGBA4444;
+        case 7: return TexFormat::ARGB4444;
         case 8: return TexFormat::RGB565;
         case 14: return TexFormat::RGBA8;
         case 17: return TexFormat::BGRA8;

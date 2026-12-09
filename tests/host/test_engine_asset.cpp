@@ -213,8 +213,8 @@ static void testAnimation() {
 }
 
 static void test16bit() {
-    CHECK(nutFormat(6) == TexFormat::A1RGB5 && nutFormat(7) == TexFormat::RGBA4444);
-    CHECK(texLevelSize(TexFormat::A1RGB5, 4, 2) == 16 && texLevelSize(TexFormat::RGBA4444, 4, 2) == 16);
+    CHECK(nutFormat(6) == TexFormat::A1RGB5 && nutFormat(7) == TexFormat::ARGB4444);
+    CHECK(texLevelSize(TexFormat::A1RGB5, 4, 2) == 16 && texLevelSize(TexFormat::ARGB4444, 4, 2) == 16);
     // A1RGB5, big-endian: 0xFC00 = alpha 1, ch0 31; 0x03E0 = alpha 0, ch1 31; 0x801F = alpha 1, ch2 31.
     uint8_t a[6] = {0xFC, 0x00, 0x03, 0xE0, 0x80, 0x1F};
     std::vector<uint8_t> o;
@@ -225,11 +225,11 @@ static void test16bit() {
         CHECK(o[4] == 0 && o[5] == 255 && o[6] == 0 && o[7] == 0);
         CHECK(o[8] == 0 && o[9] == 0 && o[10] == 255 && o[11] == 255);
     }
-    // RGBA4444, big-endian 0x1234 -> 0x11 0x22 0x33 0x44.
+    // ARGB4444 (format 7), big-endian 0x1234 -> R 0x22, G 0x33, B 0x44, A 0x11.
     uint8_t b[2] = {0x12, 0x34};
-    NutTexture u; u.width = 1; u.height = 1; u.format = TexFormat::RGBA4444; u.mipSizes = {2}; u.dataSize = 2;
-    CHECK(decodeToRgba8(TexFormat::RGBA4444, b, 1, 1, o) && o.size() == 4);
-    if (o.size() == 4) CHECK(o[0] == 0x11 && o[1] == 0x22 && o[2] == 0x33 && o[3] == 0x44);
+    NutTexture u; u.width = 1; u.height = 1; u.format = TexFormat::ARGB4444; u.mipSizes = {2}; u.dataSize = 2;
+    CHECK(decodeToRgba8(TexFormat::ARGB4444, b, 1, 1, o) && o.size() == 4);
+    if (o.size() == 4) CHECK(o[0] == 0x22 && o[1] == 0x33 && o[2] == 0x44 && o[3] == 0x11);
 }
 
 static void testAnmToClip() {

@@ -109,10 +109,13 @@ bool decodeToRgba8(TexFormat f, const uint8_t *src, uint32_t w, uint32_t h, std:
                 rgba[i * 4 + 3] = (c & 0x8000) ? 255 : 0;
             }
             return true;
-        case TexFormat::RGBA4444:
+        case TexFormat::ARGB4444:
             for (size_t i = 0; i < size_t(w) * h; ++i) {
                 uint16_t c = uint16_t(src[2 * i] << 8 | src[2 * i + 1]);
-                for (int k = 0; k < 4; ++k) rgba[i * 4 + size_t(k)] = uint8_t(((c >> (12 - 4 * k)) & 15) * 17);
+                // Alpha in the top nibble: across all 113 format-7 textures it is the field weakly correlated with
+                // the others (0.21 vs ~0.7) and is 0 or 15 for 91% of texels.
+                rgba[i * 4] = uint8_t(((c >> 8) & 15) * 17); rgba[i * 4 + 1] = uint8_t(((c >> 4) & 15) * 17);
+                rgba[i * 4 + 2] = uint8_t((c & 15) * 17); rgba[i * 4 + 3] = uint8_t((c >> 12) * 17);
             }
             return true;
         case TexFormat::RGBA8:
