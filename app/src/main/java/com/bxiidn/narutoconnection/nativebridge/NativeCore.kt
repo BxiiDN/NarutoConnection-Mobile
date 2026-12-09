@@ -12,4 +12,7 @@ object NativeCore {
     @JvmStatic external fun assetProbe(fd: Int, samplePerExt: Int, deep: Boolean): String
     @JvmStatic external fun inspectXfbin(fd: Int): String
     @JvmStatic external fun identifyMagic(bytes: ByteArray): String
+
+    /** Engine asset layer on the user's files (SAF fds, no copy): decrypt, CRILAYLA, XFBIN, NTP3, NUD. */
+    @JvmStatic external fun engineVerifyAssets(exeFd: Int, cpkFds: IntArray, relPaths: Array<String>, maxEntriesPerArchive: Int): String
 }

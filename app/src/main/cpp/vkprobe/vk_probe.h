@@ -20,4 +20,7 @@ struct Request {
 
 std::string run(const Request &req);  // JSON report
 
+// Opens the requested driver (system loader or custom via libadrenotools). Returns the dlopen handle.
+void *openDriver(const Request &req, std::string &err);
+
 }  // namespace vkprobe

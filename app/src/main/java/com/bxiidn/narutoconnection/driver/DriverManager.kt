@@ -167,6 +167,41 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
      * A crash in the driver kills only that process; the result is then recorded as failed and,
      * if the crashing driver was selected, the selection falls back to the system driver.
      */
+    /** Runs the native renderer self-test on driver [id] with the launcher's renderer settings. */
+    suspend fun rendererSelfTest(id: String, onState: (String) -> Unit): JSONObject {
+        val started = System.currentTimeMillis()
+        val out = File(paths.reports, "selftest_${id}_$started.json")
+        val pkg = if (id == SYSTEM) null else get(id)
+        if (id != SYSTEM && (pkg == null || !pkg.valid)) return JSONObject().put("pass", false).put("error", "Driver tidak valid.")
+        val cache = File(paths.shaderCache, "pipeline_$id.bin")
+        val intent = Intent(ctx, GpuProbeService::class.java)
+            .putExtra(GpuProbeService.EXTRA_MODE, "selftest")
+            .putExtra(GpuProbeService.EXTRA_OUT, out.absolutePath)
+            .putExtra(GpuProbeService.EXTRA_CUSTOM, id != SYSTEM)
+            .putExtra(GpuProbeService.EXTRA_DRIVER_DIR, pkg?.dir?.absolutePath?.let { "$it/" } ?: "")
+            .putExtra(GpuProbeService.EXTRA_DRIVER_NAME, pkg?.libraryName ?: "")
+            .putExtra(GpuProbeService.EXTRA_CACHE, cache.absolutePath)
+            .putExtra(GpuProbeService.EXTRA_SCALE, prefs.renderScale)
+            .putExtra(GpuProbeService.EXTRA_FPS, prefs.fpsCap)
+            .putExtra(GpuProbeService.EXTRA_MIPSKIP, prefs.textureMipSkip)
+        onState("Uji renderer di proses :gpuprobe…")
+        ctx.startService(intent)
+        val deadline = started + 90_000
+        while (System.currentTimeMillis() < deadline) {
+            delay(400)
+            if (out.isFile && out.length() > 0) {
+                runCatching { JSONObject(out.readText()) }.getOrNull()?.let {
+                    it.put("driverId", id).put("durationMs", System.currentTimeMillis() - started)
+                    File(paths.reports, "selftest_latest.json").writeText(it.toString(2))
+                    return it
+                }
+            }
+            if (System.currentTimeMillis() - started > 3000 && !probeProcessAlive() && !out.isFile) { delay(500); if (!out.isFile) break }
+        }
+        return JSONObject().put("pass", false).put("crashed", true).put("driverId", id)
+            .put("error", "Proses uji berhenti tanpa laporan (kemungkinan crash driver). ${exitReason(started)}")
+    }
+
     suspend fun test(id: String, workloadMiB: Int = 32, iterations: Int = 30, onState: (String) -> Unit): JSONObject {
         val started = System.currentTimeMillis()
         val out = File(paths.reports, "gpuprobe_${id}_$started.json")

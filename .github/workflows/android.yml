@@ -19,7 +19,7 @@ jobs:
       - name: Install toolchain + Mesa lavapipe
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq cmake g++ libvulkan-dev mesa-vulkan-drivers > /dev/null
+          sudo apt-get install -y -qq cmake g++ libvulkan-dev mesa-vulkan-drivers glslc python3 > /dev/null
       - name: nscore tests on aarch64 (ASan/UBSan)
         run: |
           uname -m | tee arm64-tests.log
@@ -28,6 +28,12 @@ jobs:
           cmake --build /tmp/hb -j 2
           set -o pipefail
           /tmp/hb/test_nscore /tmp/fx 2>&1 | tee -a arm64-tests.log
+          /tmp/hb/test_engine_asset 2>&1 | tee -a arm64-tests.log
+      - name: Engine renderer self-test on aarch64 (lavapipe, procedural content)
+        run: |
+          set -o pipefail
+          test -x /tmp/hb/test_renderer
+          VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1) /tmp/hb/test_renderer /tmp/pcache.bin 2>&1 | tee renderer-arm64.log
       - name: Vulkan probe on aarch64 (lavapipe, synthetic)
         run: |
           set -o pipefail
@@ -39,11 +45,12 @@ jobs:
           path: |
             arm64-tests.log
             vkprobe-arm64.json
+            renderer-arm64.log
       - name: Push ARM64 test logs to branch ci-logs-arm64
         if: always() && github.event_name != 'pull_request'
         run: |
           set +e
-          tmp=$(mktemp -d); cp arm64-tests.log vkprobe-arm64.json "$tmp/" 2>/dev/null
+          tmp=$(mktemp -d); cp arm64-tests.log vkprobe-arm64.json renderer-arm64.log "$tmp/" 2>/dev/null
           echo "${{ github.sha }} run ${{ github.run_number }} ${{ job.status }}" > "$tmp/RUN.txt"
           cd "$tmp" && git init -q && git checkout -q -b ci-logs-arm64
           git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"
@@ -93,7 +100,7 @@ jobs:
           set -o pipefail
           gradle --no-daemon --stacktrace --continue assembleRelease \
             -Pnsc.versionCode=${{ github.run_number }} \
-            -Pnsc.versionName=0.1.${{ github.run_number }}-audit \
+            -Pnsc.versionName=0.1.${{ github.run_number }}-engine \
             -Pnsc.ndkJobs=1 2>&1 | tee ci-out/build.log
 
       - name: Collect outputs
@@ -121,7 +128,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: NarutoConnection Mobile 0.1.${{ github.run_number }} (audit launcher)
+          name: NarutoConnection Mobile 0.1.${{ github.run_number }} (engine assets + renderer self-test)
           prerelease: true
           body_path: docs/RELEASE_NOTES.md
           files: |

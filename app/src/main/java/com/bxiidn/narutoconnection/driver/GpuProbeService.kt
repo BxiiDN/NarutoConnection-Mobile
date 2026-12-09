@@ -21,6 +21,11 @@ class GpuProbeService : Service() {
         const val EXTRA_DRIVER_NAME = "driverName"
         const val EXTRA_WORKLOAD = "workload"
         const val EXTRA_ITER = "iterations"
+        const val EXTRA_MODE = "mode"            // "probe" (default) or "selftest"
+        const val EXTRA_CACHE = "pipelineCache"
+        const val EXTRA_SCALE = "renderScale"
+        const val EXTRA_FPS = "fpsCap"
+        const val EXTRA_MIPSKIP = "mipSkip"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -30,12 +35,23 @@ class GpuProbeService : Service() {
         val out = File(i.getStringExtra(EXTRA_OUT) ?: run { stopSelf(); return START_NOT_STICKY })
         Thread({
             val json = try {
-                val raw = VkProbe.run(
+                val tmp = File(cacheDir, "gpuprobe_tmp").apply { mkdirs() }.absolutePath + "/"
+                val raw = if (i.getStringExtra(EXTRA_MODE) == "selftest") VkProbe.rendererSelfTest(
                     i.getBooleanExtra(EXTRA_CUSTOM, false),
                     applicationInfo.nativeLibraryDir,
                     i.getStringExtra(EXTRA_DRIVER_DIR) ?: "",
                     i.getStringExtra(EXTRA_DRIVER_NAME) ?: "",
-                    File(cacheDir, "gpuprobe_tmp").apply { mkdirs() }.absolutePath + "/",
+                    tmp,
+                    i.getStringExtra(EXTRA_CACHE) ?: "",
+                    i.getFloatExtra(EXTRA_SCALE, 1f),
+                    i.getIntExtra(EXTRA_FPS, 60),
+                    i.getIntExtra(EXTRA_MIPSKIP, 0),
+                ) else VkProbe.run(
+                    i.getBooleanExtra(EXTRA_CUSTOM, false),
+                    applicationInfo.nativeLibraryDir,
+                    i.getStringExtra(EXTRA_DRIVER_DIR) ?: "",
+                    i.getStringExtra(EXTRA_DRIVER_NAME) ?: "",
+                    tmp,
                     i.getIntExtra(EXTRA_WORKLOAD, 32),
                     i.getIntExtra(EXTRA_ITER, 30),
                 )

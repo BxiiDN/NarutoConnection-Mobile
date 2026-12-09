@@ -170,6 +170,30 @@ class GameScanner(private val ctx: Context, private val paths: Paths) {
         }
         report.put("assetProbe", probeArr)
 
+        // ---------------------------------------------------------------- 5b. engine asset layer (decrypt + XFBIN/NTP3/NUD)
+        if (mainExe != null && cpks.isNotEmpty()) {
+            coroutineContext.ensureActive()
+            onProgress(ScanProgress("Mesin: dekripsi + XFBIN/NTP3/NUD (sampel)", 0, 1))
+            val pfds = ArrayList<android.os.ParcelFileDescriptor>()
+            try {
+                val exePfd = ctx.contentResolver.openFileDescriptor(mainExe.uri, "r")
+                if (exePfd != null) {
+                    pfds += exePfd
+                    val opened = cpks.mapNotNull { f -> ctx.contentResolver.openFileDescriptor(f.uri, "r")?.let { pfds += it; f.relPath to it.fd } }
+                    val eng = JSONObject(NativeCore.engineVerifyAssets(exePfd.fd, opened.map { it.second }.toIntArray(),
+                        opened.map { it.first }.toTypedArray(), 48))
+                    report.put("engineAssets", eng)
+                    if (!eng.optBoolean("keyFound")) warnings.put("Mesin: kunci dekripsi aset tidak ditemukan di $EXE_NAME (${eng.optString("keyError")}).")
+                    else if (eng.optLong("readFailed") + eng.optLong("xfbinParseFailed") > 0) warnings.put("Mesin: sebagian sampel XFBIN gagal dibaca (lihat engineAssets.failures).")
+                }
+            } catch (t: Throwable) {
+                AppLog.w(TAG, "engine asset verify failed", t)
+                report.put("engineAssets", JSONObject().put("error", "${t.javaClass.simpleName}: ${t.message}"))
+            } finally {
+                pfds.forEach { runCatching { it.close() } }
+            }
+        }
+
         // ---------------------------------------------------------------- 6. hashes
         val hashTargets = if (fullHash) files.filter { it.ext in setOf("cpk", "exe", "dll") } else emptyList()
         if (hashTargets.isNotEmpty()) {

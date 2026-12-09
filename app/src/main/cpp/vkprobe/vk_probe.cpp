@@ -127,6 +127,28 @@ void emitFeatures(Json &j, const VkPhysicalDeviceFeatures &f) {
 
 }  // namespace
 
+void *openDriver(const Request &req, std::string &err) {
+    void *lib = nullptr;
+    if (req.custom) {
+#ifdef NSC_ADRENOTOOLS
+        lib = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM,
+                                         req.tmpDir.empty() ? nullptr : req.tmpDir.c_str(), req.nativeLibDir.c_str(),
+                                         req.driverDir.c_str(), req.driverName.c_str(), nullptr, nullptr);
+        if (!lib) err = "adrenotools_open_libvulkan mengembalikan null (driver/hook gagal dimuat).";
+#else
+        err = "Build ini tidak menyertakan libadrenotools (hanya tersedia untuk arm64 Android).";
+#endif
+    } else {
+#ifdef __ANDROID__
+        lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+#else
+        lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+#endif
+        if (!lib) err = std::string("dlopen libvulkan gagal: ") + (dlerror() ?: "?");
+    }
+    return lib;
+}
+
 std::string run(const Request &req) {
     Json j;
     j.beginObject();
@@ -145,24 +167,9 @@ std::string run(const Request &req) {
         return j.out();
     };
     auto t0 = Clock::now();
-    void *lib = nullptr;
-    if (req.custom) {
-#ifdef NSC_ADRENOTOOLS
-        lib = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM,
-                                         req.tmpDir.empty() ? nullptr : req.tmpDir.c_str(), req.nativeLibDir.c_str(),
-                                         req.driverDir.c_str(), req.driverName.c_str(), nullptr, nullptr);
-        if (!lib) return fail("load", "adrenotools_open_libvulkan mengembalikan null (driver/hook gagal dimuat).");
-#else
-        return fail("load", "Build ini tidak menyertakan libadrenotools (hanya tersedia untuk arm64 Android).");
-#endif
-    } else {
-#ifdef __ANDROID__
-        lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
-#else
-        lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
-#endif
-        if (!lib) return fail("load", std::string("dlopen libvulkan gagal: ") + (dlerror() ?: "?"));
-    }
+    std::string loadErr;
+    void *lib = openDriver(req, loadErr);
+    if (!lib) return fail("load", loadErr);
     j.kvd("loadMs", msSince(t0));
     Fns f;
     f.gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib, "vkGetInstanceProcAddr"));

@@ -15,4 +15,17 @@ object VkProbe {
     ): String
 
     @JvmStatic external fun hasAdrenotools(): Boolean
+
+    /** Native renderer self-test (procedural content) on the chosen driver; JSON report. */
+    @JvmStatic external fun rendererSelfTest(
+        custom: Boolean,
+        nativeLibDir: String,
+        driverDir: String,
+        driverName: String,
+        tmpDir: String,
+        pipelineCachePath: String,
+        renderScale: Float,
+        fpsCap: Int,
+        mipSkip: Int,
+    ): String
 }

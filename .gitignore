@@ -8,3 +8,10 @@ local.properties
 captures/
 dist/
 ci-out/
+
+# Recompiled game code and anything extracted from the user's game files: never committed.
+/build/
+/tools/recomp/out/
+*.recomp.c
+*.part*.c
+__pycache__/

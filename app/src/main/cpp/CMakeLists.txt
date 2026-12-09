@@ -12,17 +12,42 @@ add_library(nscore SHARED
     nscore/pe.cpp
     nscore/elf.cpp
     nscore/cpk.cpp
-    nscore/assets.cpp)
+    nscore/assets.cpp
+    engine/jni_engine_assets.cpp
+    engine/asset/nucc_cipher.cpp
+    engine/asset/vfs.cpp
+    engine/asset/xfbin.cpp
+    engine/asset/ntp3.cpp
+    engine/asset/nud.cpp)
 target_include_directories(nscore PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(nscore PRIVATE -Wall -Wextra -Wno-missing-field-initializers -O2)
 target_link_libraries(nscore log)
 
 # ---------------------------------------------------------------- libnscvkprobe.so
+# Engine shaders: GLSL -> SPIR-V with the NDK's glslc at build time, embedded as C arrays.
+find_program(NSC_GLSLC glslc HINTS ${ANDROID_NDK}/shader-tools/linux-x86_64 ${ANDROID_NDK}/shader-tools/darwin-x86_64
+             ${ANDROID_NDK}/shader-tools/windows-x86_64 REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(NSC_SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders)
+set(NSC_GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
+file(MAKE_DIRECTORY ${NSC_GEN})
+add_custom_command(OUTPUT ${NSC_GEN}/mesh_spv.h
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/mesh.vert -o ${NSC_GEN}/mesh.vert.spv
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/mesh.frag -o ${NSC_GEN}/mesh.frag.spv
+    COMMAND ${Python3_EXECUTABLE} ${NSC_SHADERS}/embed_spv.py ${NSC_GEN}/mesh_spv.h
+            mesh_vert_spv=${NSC_GEN}/mesh.vert.spv mesh_frag_spv=${NSC_GEN}/mesh.frag.spv
+    DEPENDS ${NSC_SHADERS}/mesh.vert ${NSC_SHADERS}/mesh.frag ${NSC_SHADERS}/embed_spv.py)
+
 add_library(nscvkprobe SHARED
     jni_vkprobe.cpp
     vkprobe/vk_probe.cpp
-    nscore/io.cpp)
-target_include_directories(nscvkprobe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    nscore/io.cpp
+    engine/render/renderer.cpp
+    engine/render/selftest.cpp
+    engine/asset/texdecode.cpp
+    engine/asset/ntp3.cpp
+    ${NSC_GEN}/mesh_spv.h)
+target_include_directories(nscvkprobe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${NSC_GEN})
 target_compile_options(nscvkprobe PRIVATE -Wall -Wextra -Wno-missing-field-initializers -O2)
 target_link_libraries(nscvkprobe log dl)
 
