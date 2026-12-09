@@ -27,8 +27,12 @@ static uint64_t g_image_size;
 typedef struct { uint64_t key; uint8_t *mem; int writable; } slot_t;
 static slot_t g_pages[1u << HBITS];
 
-static cpu_t *g_cur;
+static _Thread_local cpu_t *g_cur;
+void rt_set_current(cpu_t *c) { g_cur = c; }
 rt_stat_t rt_stat;
+#ifdef RT_IDENTITY
+volatile int rt_split_lock;
+#endif
 
 static void dump_cs(cpu_t *c) {
     if (!c) return;
@@ -70,7 +74,17 @@ static int id_mmap(uint64_t va, uint64_t size, int prot) {
 }
 #endif
 
+#ifdef RT_IDENTITY
+#include <pthread.h>
+static pthread_mutex_t g_map_mx = PTHREAD_MUTEX_INITIALIZER;   /* rt_map dari banyak thread (VirtualAlloc, thread baru) */
+static int rt_map_locked(uint64_t va, uint64_t size, int writable);
 int rt_map(uint64_t va, uint64_t size, int writable) {
+    pthread_mutex_lock(&g_map_mx); int r = rt_map_locked(va, size, writable); pthread_mutex_unlock(&g_map_mx); return r;
+}
+static int rt_map_locked(uint64_t va, uint64_t size, int writable) {
+#else
+int rt_map(uint64_t va, uint64_t size, int writable) {
+#endif
     if (g_nreg == 8192 || size == 0) return -1;
     for (int i = 0; i < g_nreg; i++)
         if (va < g_reg[i].va + g_reg[i].size && g_reg[i].va < va + size) return -1;

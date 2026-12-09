@@ -467,6 +467,7 @@ def imp_call(slot, va):
 
 class Emitter:
     def __init__(self, f: FuncLifter):
+        self.amem = None   # operand memori instruksi atomik: get/put diarahkan ke salinan lokal _mv
         self.f = f
         self.out = []
         self.flags_valid = False  # apakah flag dari instruksi sebelumnya dapat dibaca
@@ -510,6 +511,8 @@ class Emitter:
         if op.type == X.X86_OP_IMM:
             return f"(({CTYPE[w]})0x{op.imm & int(MASK[w][:-3], 16):x}ull)"
         if op.type == X.X86_OP_MEM:
+            if op is self.amem:
+                return "_mv"
             return f"rd{op.size * 8}(c, {self.addr(i, op)})"
         raise LiftError("Operand tidak dikenal")
 
@@ -522,6 +525,8 @@ class Emitter:
                 return f"c->r[{idx}] = (uint64_t)(uint32_t)({val});"
             return f"c->r[{idx}] = (c->r[{idx}] & ~{MASK[w]}) | ((uint64_t)({CTYPE[w]})({val}));"
         if op.type == X.X86_OP_MEM:
+            if op is self.amem:
+                return f"_mv = ({CTYPE[op.size * 8]})({val});"
             return f"wr{op.size * 8}(c, {self.addr(i, op)}, ({CTYPE[op.size * 8]})({val}));"
         raise LiftError("Tujuan tidak valid")
 
@@ -880,17 +885,51 @@ class Emitter:
         return f"c->r[0] = (c->r[0] & ~{MASK[w]}) | (uint64_t)({CTYPE[w]})({v});"
 
     def one(self, i, m, ops):
+        memops = [o for o in ops if o.type == X.X86_OP_MEM]
+        if (m.startswith('lock ') or (m == 'xchg' and memops)) and self.amem is None:
+            return self.atomic(i, m[5:] if m.startswith('lock ') else m, ops, memops)
+        return self.one_plain(i, m, ops)
+
+    def atomic(self, i, m, ops, memops):
+        """Read-modify-write atomik (prefiks lock, atau xchg dengan memori yang selalu terkunci di x86).
+        Badan instruksi biasa dijalankan atas salinan lokal _mv di dalam loop compare-and-swap; register umum
+        dipulihkan sebelum percobaan ulang, jadi efek ke register/flag hanya berasal dari percobaan yang berhasil.
+        Mode halaman: RT_CAS selalu berhasil (satu thread, sama dengan sebelumnya). Mode identity: atomik nyata
+        (CAS seq_cst, full barrier seperti lock x86)."""
+        if m not in ('add', 'sub', 'and', 'or', 'xor', 'inc', 'dec', 'cmpxchg', 'xadd', 'bts', 'btr', 'btc', 'neg', 'not', 'xchg'):
+            raise LiftError(f"Instruksi tidak didukung: {i.address:#x} lock {m}")
+        if len(memops) != 1:
+            raise LiftError(f"lock {m} tanpa tepat satu operand memori di {i.address:#x}")
+        mo = memops[0]
+        if m in ('bts', 'btr', 'btc') and ops[1].type == X.X86_OP_REG:
+            # string bit: alamat byte = ea + (offset bertanda >> 3); atomik pada satu byte.
+            w = ops[0].size * 8
+            fn = {'bts': 'RT_AOR8', 'btr': 'RT_AANDN8', 'btc': 'RT_AXOR8'}[m]
+            self.flags_valid = False
+            return (f"{{ int64_t _o = (int64_t)({STYPE[w]}){self.get(i, ops[1])}; uint64_t _p = {self.addr(i, mo)} + (uint64_t)(_o >> 3); "
+                    f"unsigned _k = (unsigned)(_o & 7); uint8_t _v = {fn}(c, _p, (uint8_t)(1u << _k)); c->cf = (_v >> _k) & 1; }}")
+        T = CTYPE[mo.size * 8]
+        ea = self.addr(i, mo)
+        self.amem = mo
+        try:
+            body = self.one_plain(i, m, ops)
+        finally:
+            self.amem = None
+        return (f"{{ uint64_t _ea = {ea}; {T} _mo = ({T})RT_ALD(c, _ea, sizeof({T})), _mv; uint64_t _rs[16]; "
+                f"memcpy(_rs, c->r, sizeof _rs); for (;;) {{ _mv = _mo; {body} "
+                f"if (RT_CAS(c, _ea, &_mo, _mv, sizeof({T}))) break; memcpy(c->r, _rs, sizeof _rs); }} }}")
+
+    def one_plain(self, i, m, ops):
         w = ops[0].size * 8 if ops else 0
-        if m.startswith('lock '):
-            # Satu thread guest: atomik = operasi read-modify-write biasa (perlu atomik nyata saat multi-thread).
-            m = m[5:]
-            if m not in ('add', 'sub', 'and', 'or', 'xor', 'inc', 'dec', 'cmpxchg', 'xadd', 'bts', 'btr', 'btc', 'neg', 'not'):
-                raise LiftError(f"Instruksi tidak didukung: {i.address:#x} lock {m}")
         if m in ('movups', 'movdqu', 'lddqu', 'movaps', 'movdqa', 'movss', 'movd', 'movq', 'xorps', 'xorpd', 'pxor',
                  'andps', 'andpd', 'pand', 'orps', 'orpd', 'por', 'andnps', 'andnpd', 'pandn') or (m == 'movsd' and ops):
             return self.sse(i, m, ops)
         if m.startswith('prefetch'):
             return ""                                # hint cache, tanpa efek semantik
+        if m in ('mfence', 'lfence', 'sfence'):
+            return "RT_MFENCE();"                    # barrier penuh di ARM64 (dmb ish); no-op di mode satu thread
+        if m == 'pause':
+            return ""                                # hint spin-wait
         if m in self.PACKED:
             return self.packed(i, m, ops)
         if (m[-2:] in ('ss', 'sd') and m[:-2] in self.FPOPS) or m in (

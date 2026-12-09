@@ -61,6 +61,7 @@ uint64_t rt_image_base(void);
 const uint8_t *rt_file_bytes(size_t *len);
 int rt_section(const char *name, uint64_t *va, uint32_t *vsize, uint32_t *rawsize);
 void rt_cpu_init(cpu_t *c);
+void rt_set_current(cpu_t *c);   /* cpu guest thread ini (laporan trap) */
 
 uint8_t  *rt_page(uint64_t va, int write);
 /* Halaman guest yang sudah dimaterialisasi, atau NULL (belum pernah disentuh). Untuk perbandingan state. */
@@ -79,9 +80,21 @@ void rt_xgetbv(cpu_t *c) __attribute__((weak));
 
 #ifdef RT_IDENTITY
 /* Akses langsung: guest memory dipetakan di alamat aslinya dengan proteksi section. Akses ke alamat tak
-   terpetakan atau tulis ke halaman read-only menjadi SIGSEGV, yang dilaporkan harness sebagai trap. */
+   terpetakan atau tulis ke halaman read-only menjadi SIGSEGV, yang dilaporkan harness sebagai trap.
+   RT_TSO: model memori x86 (TSO) di ARM64. Load rata = load-acquire (LDAPR dengan +rcpc), store rata =
+   store-release (STLR); akses tak rata = memcpy + fence. Tanpa RT_TSO akses memakai urutan bebas ARM, yang hanya
+   benar untuk satu thread. */
+#ifdef RT_TSO
+#define RT_LD(T, a) ({ uint64_t a_ = (a); T v_; \
+    if (!(a_ & (sizeof(T) - 1))) v_ = __atomic_load_n((T *)(uintptr_t)a_, __ATOMIC_ACQUIRE); \
+    else { memcpy(&v_, (const void *)(uintptr_t)a_, sizeof v_); __atomic_thread_fence(__ATOMIC_ACQUIRE); } v_; })
+#define RT_ST(T, a, v) do { uint64_t a_ = (a); T v_ = (v); \
+    if (!(a_ & (sizeof(T) - 1))) __atomic_store_n((T *)(uintptr_t)a_, v_, __ATOMIC_RELEASE); \
+    else { __atomic_thread_fence(__ATOMIC_RELEASE); memcpy((void *)(uintptr_t)a_, &v_, sizeof v_); } } while (0)
+#else
 #define RT_LD(T, a) ({ T v_; memcpy(&v_, (const void *)(uintptr_t)(a), sizeof v_); v_; })
 #define RT_ST(T, a, v) do { T v_ = (v); memcpy((void *)(uintptr_t)(a), &v_, sizeof v_); } while (0)
+#endif
 static inline uint8_t rd8(cpu_t *c, uint64_t a) { (void)c; return RT_LD(uint8_t, a); }
 static inline uint16_t rd16(cpu_t *c, uint64_t a) { (void)c; return RT_LD(uint16_t, a); }
 static inline uint32_t rd32(cpu_t *c, uint64_t a) { (void)c; return RT_LD(uint32_t, a); }
@@ -99,6 +112,50 @@ static inline void wr8(cpu_t *c, uint64_t a, uint8_t v) { (void)c; *rt_page(a, 1
 static inline void wr16(cpu_t *c, uint64_t a, uint16_t v) { wr8(c, a, (uint8_t)v); wr8(c, a + 1, (uint8_t)(v >> 8)); }
 static inline void wr32(cpu_t *c, uint64_t a, uint32_t v) { wr16(c, a, (uint16_t)v); wr16(c, a + 2, (uint16_t)(v >> 16)); }
 static inline void wr64(cpu_t *c, uint64_t a, uint64_t v) { wr32(c, a, (uint32_t)v); wr32(c, a + 4, (uint32_t)(v >> 32)); }
+#endif
+
+/* ---- Read-modify-write atomik (prefiks lock / xchg memori), dipakai kode hasil lifter ----
+   RT_ALD: baca nilai awal. RT_CAS: tulis nv bila memori masih *old; bila tidak, *old = nilai sekarang, hasil 0.
+   Mode halaman: satu thread, CAS selalu berhasil (semantik sama dengan read-modify-write biasa).
+   Mode identity: __atomic seq_cst (x86 lock = full barrier). Alamat tak rata (split lock x86) memakai spinlock
+   global; benar terhadap RMW atomik lain, tidak terhadap store biasa yang bersamaan (sama rapuhnya dengan x86). */
+#if defined(RT_IDENTITY) && !defined(RT_ATOMIC_OFF)   /* RT_ATOMIC_OFF: kontrol negatif uji M6 saja */
+extern volatile int rt_split_lock;
+static inline uint64_t RT_ALD(cpu_t *c, uint64_t a, size_t n) {
+    (void)c;
+    if (!(a & (n - 1))) switch (n) {
+        case 1: return __atomic_load_n((uint8_t *)(uintptr_t)a, __ATOMIC_SEQ_CST);
+        case 2: return __atomic_load_n((uint16_t *)(uintptr_t)a, __ATOMIC_SEQ_CST);
+        case 4: return __atomic_load_n((uint32_t *)(uintptr_t)a, __ATOMIC_SEQ_CST);
+        default: return __atomic_load_n((uint64_t *)(uintptr_t)a, __ATOMIC_SEQ_CST);
+    }
+    uint64_t v = 0; memcpy(&v, (const void *)(uintptr_t)a, n); return v;
+}
+static inline int rt_cas_split(uint64_t a, void *old, uint64_t nv, size_t n) {
+    while (__atomic_exchange_n(&rt_split_lock, 1, __ATOMIC_ACQUIRE)) { }
+    uint64_t cur = 0, o = 0; memcpy(&cur, (const void *)(uintptr_t)a, n); memcpy(&o, old, n);
+    int ok = cur == o;
+    if (ok) memcpy((void *)(uintptr_t)a, &nv, n); else memcpy(old, &cur, n);
+    __atomic_store_n(&rt_split_lock, 0, __ATOMIC_RELEASE);
+    return ok;
+}
+#define RT_CAS(c, a, oldp, nv, n) ({ uint64_t a_ = (a); (void)(c); (a_ & ((n) - 1)) ? rt_cas_split(a_, (oldp), (uint64_t)(nv), (n)) : \
+    __atomic_compare_exchange_n((__typeof__(*(oldp)) *)(uintptr_t)a_, (oldp), (nv), 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); })
+static inline uint8_t RT_AOR8(cpu_t *c, uint64_t a, uint8_t m) { (void)c; return __atomic_fetch_or((uint8_t *)(uintptr_t)a, m, __ATOMIC_SEQ_CST); }
+static inline uint8_t RT_AANDN8(cpu_t *c, uint64_t a, uint8_t m) { (void)c; return __atomic_fetch_and((uint8_t *)(uintptr_t)a, (uint8_t)~m, __ATOMIC_SEQ_CST); }
+static inline uint8_t RT_AXOR8(cpu_t *c, uint64_t a, uint8_t m) { (void)c; return __atomic_fetch_xor((uint8_t *)(uintptr_t)a, m, __ATOMIC_SEQ_CST); }
+#define RT_MFENCE() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#else
+static inline uint64_t RT_ALD(cpu_t *c, uint64_t a, size_t n) {
+    switch (n) { case 1: return rd8(c, a); case 2: return rd16(c, a); case 4: return rd32(c, a); default: return rd64(c, a); }
+}
+#define RT_CAS(c, a, oldp, nv, n) ({ uint64_t a_ = (a); uint64_t v_ = (uint64_t)(nv); switch (n) { \
+    case 1: wr8((c), a_, (uint8_t)v_); break; case 2: wr16((c), a_, (uint16_t)v_); break; \
+    case 4: wr32((c), a_, (uint32_t)v_); break; default: wr64((c), a_, v_); } (void)(oldp); 1; })
+static inline uint8_t RT_AOR8(cpu_t *c, uint64_t a, uint8_t m) { uint8_t v = rd8(c, a); wr8(c, a, v | m); return v; }
+static inline uint8_t RT_AANDN8(cpu_t *c, uint64_t a, uint8_t m) { uint8_t v = rd8(c, a); wr8(c, a, (uint8_t)(v & ~m)); return v; }
+static inline uint8_t RT_AXOR8(cpu_t *c, uint64_t a, uint8_t m) { uint8_t v = rd8(c, a); wr8(c, a, v ^ m); return v; }
+#define RT_MFENCE() ((void)0)
 #endif
 
 /* TEB: hanya field yang dimodelkan yang boleh diakses lewat gs:; selain itu TRAP dengan offsetnya. */

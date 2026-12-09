@@ -279,6 +279,52 @@ dipetakan read-only di ImageBase; target `lea` setelah `int3`, atau setelah `ret
 
 WinMain sendiri tetap berhenti di gerbang Steam (docs/STEAMWORKS.md).
 
+## M6: multi-thread ARM64 (10 Des 2026)
+
+Kode hasil rekompilasi sekarang bisa berjalan di banyak thread nyata. Komponen:
+
+- **Atomik di lifter**: instruksi berprefiks `lock` (add/sub/and/or/xor/inc/dec/neg/not/cmpxchg/xadd/bts/btr/btc) dan
+  `xchg` dengan memori diturunkan menjadi loop compare-and-swap atas salinan lokal; register umum dipulihkan sebelum
+  percobaan ulang. Mode identity memakai `__atomic` seq_cst (CASAL/LDAXR di ARM64, full barrier seperti `lock` x86);
+  alamat tak rata (split lock) memakai spinlock global. `bts/btr/btc` string bit = atomik per byte.
+  `mfence/lfence/sfence` = `dmb ish`, `pause` = hint. Mode halaman tidak berubah (satu thread).
+- **Model memori x86 (TSO)** dengan `-DRT_TSO`: load rata = load-acquire (LDAPR, `-march=armv8.2-a+rcpc`), store
+  rata = store-release (STLR); akses tak rata = memcpy + fence.
+- **Thread** (`w32/w32_mt.c`, `-DW32_MT`): setiap thread guest = pthread dengan `cpu_t`, TEB (`gs:`), stack 16 MiB,
+  blok TLS statis yang disalin dari template `IMAGE_TLS_DIRECTORY`, dan callback TLS `DLL_THREAD_ATTACH/DETACH`.
+  `CreateThread`, `_beginthreadex`, `ExitThread`/`_endthreadex` (dari fungsi bersarang), `CREATE_SUSPENDED` +
+  `ResumeThread`, `GetExitCodeThread`, `GetCurrentThreadId` per thread, prioritas/afinitas (dicatat).
+- **Sinkronisasi**: event (manual/auto), semaphore, mutex kernel (rekursif, bukan pemilik → gagal), `WaitForSingleObject(Ex)`,
+  `WaitForMultipleObjects` (any/all, timeout), `CRITICAL_SECTION` (rekursif, `TryEnter`; state di field guest seperti
+  w32.c), SRW lock, condition variable (CS dan SRW), `Sleep/SleepEx/SwitchToThread`, `TlsAlloc/Get/Set/Free` di
+  `TEB.TlsSlots`, `Fls*` dengan callback. Fungsi `w32.c` yang ber-state (heap, VirtualAlloc, jam) diserialkan.
+  Belum dimodelkan → trap: objek bernama, `SuspendThread` thread yang berjalan, APC/wait alertable.
+
+**Uji M6** (`m6/run_m6.sh [--device]`, PE uji milik proyek `m6_test.cpp` + `m6_tls.c`, clang x86_64-pc-windows-msvc +
+lld-link, 53 thread). Hasil dibandingkan dengan nilai analitis:
+
+| Uji | Isi | Host | Pad 6 |
+|---|---|---|---|
+| `t_interlocked` | 8 thread × (200k `lock xadd` + 100k loop `lock cmpxchg`) = 4.000.000 | OK | OK |
+| `t_critsec` | 8 × 100k kenaikan di CS rekursif + TryEnter | OK | OK |
+| `t_srw` | 4 penulis menjaga a == b, 4 pembaca memeriksa (0 pelanggaran) | OK | OK |
+| `t_events` | ping-pong 20k ronde event auto-reset | OK | OK |
+| `t_semaphore` | buffer 16 slot, 4 produsen/4 konsumen × 20k; Release melebihi maks gagal | OK | OK |
+| `t_mutex` | mutex kernel rekursif 4 × 20k; ReleaseMutex bukan pemilik gagal | OK | OK |
+| `t_tls` | `TlsAlloc` per thread + `thread_local` dengan nilai awal template | OK | OK |
+| `t_condvar` | antrean 8 slot, 1 produsen/2 konsumen, `SleepConditionVariableCS` | OK | OK |
+| `t_exit` | `ExitThread(77)` bersarang, `_endthreadex(55)`, suspended belum berjalan sebelum Resume | OK | OK |
+| `t_litmus` | message passing 2 juta iterasi: pelanggaran urutan | 0 | **0** |
+| `t_tlscb` | callback TLS attach/detach = 53/53 | OK | OK |
+
+DIGEST host = Pad 6 = `7594a12f4f420ffa…`. Kontrol negatif di Pad 6: tanpa atomik nyata (`VARIANT=noatomic`)
+`t_interlocked` = **853.929** (seharusnya 4.000.000); tanpa TSO (`VARIANT=notso`) litmus = **93.502 pelanggaran**.
+Keduanya membuktikan atomik dan TSO memang diperlukan dan bekerja di Snapdragon 870.
+
+Catatan kinerja: semua objek memakai satu mutex/condvar global; `t_critsec` 1,9 s di Pad 6 (800k Enter/Leave
+berebut). Optimasi per objek menyusul setelah profil game nyata. Slot thread (TEB/stack) belum dipakai ulang
+(batas 256 thread seumur proses).
+
 ## Peta hambatan menuju inisialisasi game (bukti kode)
 
 Enam ditambah tujuh fungsi yang lolos **tidak** berarti exe dapat dikonversi. Angka berikut diukur pada exe di atas.

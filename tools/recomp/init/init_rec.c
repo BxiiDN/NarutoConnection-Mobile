@@ -72,6 +72,9 @@ int main(int argc, char **argv) {
     const char *lim = getenv("NSCM_XC_LIMIT");
     w32_config_t cfg = { 8, 0x1000, 0xF00, lim ? strtoll(lim, 0, 0) : -1 };
     w32_rec_init(&C, &cfg);
+#ifdef W32_MT
+    { void w32_mt_init(cpu_t *, uint32_t); w32_mt_init(&C, cfg.thread_id); }   /* thread utama = GetCurrentThreadId konfigurasi */
+#endif
     teb_setup(&S);
     C.gs_base = G_TEB;
     C.r[4] = G_SP_TOP;

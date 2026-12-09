@@ -19,10 +19,13 @@ DEV_EXE="${DEV_EXE:-/storage/emulated/0/NSConnection/NSUNSC.exe}"
 RAM_MB=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
 JOBS="${JOBS:-$(( RAM_MB / 1500 > 0 ? RAM_MB / 1500 : 1 ))}"
 [[ -s "$OUT/start_recomp.c" && -s "$OUT/ref.txt" ]] || { echo "jalankan run_start_split.sh dulu" >&2; exit 2; }
-OBJ="$OUT/objcache_${TARGET}_${MEM}"; mkdir -p "$OBJ"
 OPT="${OPT:--O0}"
 CF=($OPT -ffp-contract=off -fno-fast-math -w -fPIE -I"$P" -I"$P/w32" -I"$HERE" -I"$OUT")
 [[ "$MEM" == identity ]] && CF+=(-DRT_IDENTITY)
+# MT=1: lapisan thread nyata (w32_mt.c), atomik nyata dan model memori TSO
+EXTRA_SRC=()
+if [[ "${MT:-0}" == 1 ]]; then CF+=(-DRT_TSO -DW32_MT); EXTRA_SRC=("$P/w32/w32_mt.c"); MEM="${MEM}_mt"; [[ "$TARGET" == device ]] && CF+=(-march=armv8.2-a+rcpc); fi
+OBJ="$OUT/objcache_${TARGET}_${MEM}"; mkdir -p "$OBJ"
 export CC_ARM OUT OBJ CF_STR="${CF[*]}" RT_H="$P/recomp_rt.h"
 compile_arm() {
   local c="$1" h; h=$( (sha1sum < "$c"; sha1sum < "$OUT/start_recomp.c.h"; sha1sum < "$RT_H"; echo "$CC_ARM $CF_STR") | sha1sum | cut -c1-40)
@@ -33,11 +36,11 @@ compile_arm() {
 export -f compile_arm
 t0=$(date +%s)
 objs=$(ls "$OUT"/start_recomp.c.part*.c | xargs -P "$JOBS" -I{} bash -c 'compile_arm "$@"' _ {})
-for f in "$HERE/init_rec.c" "$P/w32/w32_rec.c" "$P/w32/w32.c" "$P/recomp_rt.c" "$OUT/start_recomp.c"; do
+for f in "$HERE/init_rec.c" "$P/w32/w32_rec.c" "$P/w32/w32.c" "$P/recomp_rt.c" "$OUT/start_recomp.c" "${EXTRA_SRC[@]}"; do
   "$CC_ARM" "${CF[@]}" -c -o "$OBJ/$(basename "$f").o" "$f"
 done
 BIN="$OUT/start_${TARGET}_${MEM}"
-"$CC_ARM" -fPIE -pie -o "$BIN" "$OBJ"/{init_rec.c,w32_rec.c,w32.c,recomp_rt.c,start_recomp.c}.o $objs -lm
+"$CC_ARM" -fPIE -pie -o "$BIN" "$OBJ"/{init_rec.c,w32_rec.c,w32.c,recomp_rt.c,start_recomp.c}.o $( [[ ${#EXTRA_SRC[@]} -gt 0 ]] && echo "$OBJ/w32_mt.c.o") $objs -lm $( [[ "$TARGET" == host ]] && echo -lpthread)
 echo "build $TARGET/$MEM: $(( $(date +%s) - t0 )) s, $(stat -c %s "$BIN") byte, $(echo "$objs" | wc -w) part"
 if [[ "$TARGET" == host ]]; then
   t=$(date +%s%N); NSCM_XC_LIMIT=$N "$BIN" "${HOST_EXE:?HOST_EXE=path NSUNSC.exe}" start > "$OUT/dev_${TARGET}_${MEM}.txt" 2> "$OUT/run.err" && rc=0 || rc=$?
