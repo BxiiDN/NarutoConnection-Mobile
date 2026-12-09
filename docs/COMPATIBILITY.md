@@ -10,8 +10,27 @@ Tanggal audit: Desember 2026 · Status ringkas: **game belum dapat dijalankan di
 | Apakah EXE bisa langsung dikonversi menjadi APK? | **Tidak.** `NSUNSC.exe` berisi instruksi x86-64 untuk Windows, memanggil Direct3D 11/12, DXGI, XInput, DirectSound/XAudio, dan Steamworks. |
 | Ada source port / dekompilasi / rekompilasi publik? | **Tidak ditemukan.** Yang ada hanyalah alat modding Windows (lihat §4). |
 | Apakah rekompilasi statis layak *sekarang*? | **Belum.** Tidak ada rekompiler statis x86-64 PE → ARM64 yang matang; selain itu seluruh lapisan Win32 + Direct3D harus diganti dengan implementasi native, dan pembungkus DRM Steam (bila ada, terdeteksi lewat section `.bind`) tidak akan dibuka oleh proyek ini. |
-| Jalur eksekusi ARM64 melalui komponen game nyata yang sudah terbukti | **Data game** (arsip CPK, CRILAYLA, XFBIN/NUCC) dibaca oleh kode C++ native ARM64 di `libnscore.so`. **Kode game belum** — tidak ada satu fungsi pun dari NSUNSC.exe yang berjalan di ARM64. |
+| Jalur eksekusi ARM64 melalui komponen game nyata yang sudah terbukti | **Data game** (arsip CPK, CRILAYLA, XFBIN/NUCC) dibaca oleh kode C++ native ARM64 di `libnscore.so`. **Kode game**: hanya fungsi terpilih (RNG/hash Nucc, dekripsi + CRILAYLA CPK) yang sudah direkompilasi statis dan terbukti identik di Pad 6, di repositori terpisah; tidak dipaketkan ke APK. Jalur ke gameplay terhenti di gerbang Steam (§1a). |
 | Apakah game dinyatakan siap? | **Tidak.** Launcher mewajibkan modul `libnsc_game.so` (ARM64) yang cocok dengan hash EXE; modul itu belum ada, jadi status selalu *BELUM SIAP*. |
+
+## 1a. Gerbang Steam di WinMain (temuan 9 Des 2026, disassembly NSUNSC.exe SHA-256 `cecf0405…b20d1e`)
+
+`WinMain` (`0x1406110d0`) memanggil `SteamAPI_RestartAppIfNecessary(1020790)` lalu `SteamAPI_Init()`. Bila
+`SteamAPI_Init` gagal, game menampilkan `MessageBoxW("Could not initialize Steam.", "SYSTEM ERROR")` dan keluar
+dengan nilai 0. `nnMain` (`0x140ae3ba0`), yang menjalankan `Memory::Initialize`, `Framework::Initialize`,
+`ccApplication::Initialize`, dan loop scene, **hanya** dipanggil setelah `SteamAPI_Init` berhasil.
+
+Akibatnya:
+- Di Android tidak ada klien Steam, jadi `SteamAPI_Init` yang jujur selalu gagal dan kode game berhenti sebelum grafis,
+  audio, atau gameplay.
+- Mengganti `steam_api64` dengan implementasi yang melaporkan sukses tanpa Steam berarti melewati pemeriksaan lisensi.
+  Itu **di luar batas proyek** (tanpa melewati DRM), jadi jalur rekompilasi statis kode game tidak dapat mencapai menu
+  utama tanpa keputusan lisensi dari pemegang hak.
+- Bukti rekompilasi yang ada (RNG/hash Nucc, pipeline CPK, startup CRT sampai initializer ke-2000; lihat
+  repositori `Naruto-Storm-Connectios-Mobile`, `tools/native_poc`) tetap berlaku untuk kode **sebelum** WinMain dan
+  untuk subsistem yang dipanggil terpisah. Kode C hasil rekompilasi adalah turunan kode game, jadi tidak dipaketkan
+  ke APK publik; modul seperti itu hanya boleh dibangun di mesin pengguna dari salinan miliknya.
+- Jalur yang tersisa tanpa melewati DRM: reimplementasi engine native yang hanya membaca aset asli (§7 poin 3).
 
 ## 2a. Hasil scan nyata dari Pad 6 (9 Des 2026, launcher 0.1.4)
 

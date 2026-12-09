@@ -11,11 +11,17 @@ Di PC (Steam), buka: Steam → Library → klik kanan *NARUTO X BORUTO Ultimate 
 ```
 /storage/emulated/0/NSConnection/
 ├── NSUNSC.exe              ← wajib (diaudit, di-hash, tidak dijalankan)
-├── steam_api64.dll         ← diperiksa keberadaannya
-├── data_win32/             ← wajib: arsip *.cpk (data game)
-│   └── *.cpk
+├── steam_api64.dll         ← diimpor NSUNSC.exe (diperiksa keberadaannya)
+├── data/
+│   ├── launch/*.cpk        ← wajib: dataRegion, platform1/2, dll.
+│   ├── sim/                ← arsip data2 dkk.
+│   └── disc/               ← data1/data3, sound, adx2, movie1/2
 └── (file & folder lain dari instalasi Steam, biarkan apa adanya)
 ```
+
+Struktur ini diambil dari scan nyata di Pad 6 (9 Des 2026: 1.450 file, 13 arsip CPK). Instalasi Steam saat ini
+**tidak** memakai `data_win32/`; scanner tetap melaporkan `data_win32` bila ada. File game hanya dibaca lewat SAF,
+tidak disalin atau diubah.
 
 Folder lain (mis. `moddingapi/`, `d3dcompiler_47.dll` hasil mod) akan terdeteksi dan dilaporkan sebagai kode Windows yang tidak dapat berjalan.
 
