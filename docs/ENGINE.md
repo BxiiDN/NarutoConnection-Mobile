@@ -3,8 +3,8 @@
 Jalur ini **tidak** menjalankan kode `NSUNSC.exe`. Mesin membaca file game asli milik pengguna langsung dari
 `/storage/emulated/0/NSConnection` (SAF, tanpa salinan) dan merender dengan Vulkan. Tidak ada aset game di repo/APK.
 
-Status jujur: **belum ada gameplay.** Yang selesai adalah lapisan aset dan renderer dasar; daftar di bawah
-menyebut apa yang sudah terbukti dan bagaimana.
+Status jujur: tidak ada gameplay game ini, dan itu di luar batas proyek (lihat *Batas proyek*). Yang ada: lapisan
+aset terverifikasi, renderer Vulkan, runtime Android, dan mode duel generik engine. Belum ada hasil dari Pad 6.
 
 ## Lapisan aset (`app/src/main/cpp/engine/asset`)
 
@@ -21,6 +21,32 @@ menyebut apa yang sudah terbukti dan bagaimana.
 Alat: `tools/nsctool` (`key`, `list`, `cat`, `verify`, `chunks`, `textures`, `models`) berjalan pada instalasi pengguna
 dan tidak menulis apa pun ke folder game. Di perangkat, Scan menjalankan verifikasi sampel yang sama lewat
 `NativeCore.engineVerifyAssets` (hasil di `reports/scan_latest.json` → `engineAssets`).
+
+## Animasi `nuccChunkAnm` (`engine/asset/anm`)
+
+Header: +8 jumlah entri, +10 loop, +12 clump, +14 objek lain, +16 jumlah daftar referensi kedua (u16, hampir selalu 0),
++18 jumlah pasangan coord (u16). Lalu: tabel clump, pasangan coord (8 B), referensi objek lain (u32), referensi kedua
+(u32), entri (u16 clump, u16 coord, u16 tipe, u16 jumlah track; header track 8 B; data dipadatkan ke 4 B).
+
+Tipe entri: 1 tulang (coord), 2 kamera (posisi fmt 6, rotasi fmt 17, FOV fmt 12; clump 0xFFFF = indeks objek lain),
+4 parameter material (15–23 slot fmt 11/22/24), 5 lampu (warna fmt 20, intensitas fmt 22, arah fmt 17), 6 dan 8.
+Format track: 5/6 vec3, 8 Euler, 10 kuaternion berkey, 11/12 float, 15 s16, 16 vec3 Q12, 17 kuaternion Q14,
+20 RGB u8, 22 float per frame, 24 float per frame bertangga (offset UV sprite), 26 vec3 float per frame,
+27 kuaternion Q14 per frame, 29 s16 per frame (opasitas, tentatif). Track kamera/lampu/material tersedia lewat
+`anmToProperties` + `sampleProperty` (slerp untuk rotasi, tahan untuk bertangga).
+
+Seluruh `data/spc` (1.712 file, 30.252 chunk; host, 9 Des 2026): **30.252 terurai lengkap, 0 parsial, 0 gagal**
+(sebelumnya 16.757 lengkap, 13.335 parsial, 160 gagal). 86,6 juta key rotasi; 4.847 bukan satuan (dibuang saat
+konversi). Format 27: 100% key kuaternion satuan. Format 26: besaran sebanding format posisi/skala yang sudah dikenal
+(posisi rata-rata 827 vs 1.293 format 6). Format 21 (slot skala, 12 B/key, 7.397 track) **belum** terdekode: isinya
+bukan float (maks tepat 2^19, ada nilai tak hingga), dilewati menurut ukurannya. 1.995.428 entri coord cocok nama
+tulang skeleton karakternya.
+
+## Batas proyek
+
+Engine tidak memuat atau menampilkan karakter, arena, atau audio game, dan tidak menyediakan penjelajah aset/animasi
+game. Data game dipakai untuk verifikasi parser secara numerik di host. Runtime memakai konten prosedural engine dan
+file terbuka (OBJ/WAV/TGA) milik pengguna. Sistem pertarungan adalah sistem genre generik, bukan tiruan game ini.
 
 ## Renderer Vulkan (`app/src/main/cpp/engine/render`)
 

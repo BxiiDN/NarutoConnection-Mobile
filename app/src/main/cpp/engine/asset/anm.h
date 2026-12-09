@@ -10,7 +10,9 @@
 // Formats: 5 vec3 constant, 6 vec3 keyed (u32 frame + 3f), 8 Euler degrees constant (3f), 10 quaternion keyed
 // (u32 frame + xyzw f), 11 float constant, 12 float keyed (u32 frame + f), 15 s16 per frame (opacity slot),
 // 16 vec3 per frame (3 x s16 Q12, scale slot), 17 quaternion per frame (4 x s16 Q14), 20 RGB u8 per frame,
-// 22 float per frame, 24 float per frame without interpolation (sprite-sheet UV offsets). Other formats: stepped over by their size field, no keys.
+// 22 float per frame, 24 float per frame without interpolation (sprite-sheet UV offsets), 26 vec3 float per frame,
+// 27 quaternion Q14 per frame, 29 s16 per frame (opacity, tentative). 21 (12 B/key, scale slot) and other formats:
+// stepped over by their size, no keys.
 // Entry types seen: 1 coord (bone), 2 camera (0 position, 1 rotation, 2 field of view; clump 0xFFFF = other
 // object), 4 material parameters (18-23 float slots), 5 light (0 colour, 1 intensity, 2 direction). The names for
 // types 2/4/5 follow from the track formats; their effect in the original renderer is not verified.
@@ -52,6 +54,7 @@ struct AnmClip {
     bool loop = false;
     std::vector<std::vector<std::string>> clumpBones;   // bone names per clump
     std::vector<uint32_t> otherRefs;            // raw references of non-clump objects (camera, light, ...)
+    std::vector<uint32_t> extraRefs;            // second reference list (header +16), rare; meaning not known
     std::vector<AnmEntry> entries;
     uint32_t unknownTracks = 0;                 // tracks of formats not decoded (skipped by their size field)
     bool complete = true;                       // false: stopped inside a non-coord entry (camera/light/material

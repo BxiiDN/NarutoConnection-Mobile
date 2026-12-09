@@ -34,7 +34,10 @@ bool parseAnm(const Xfbin &x, const std::vector<uint8_t> &file, const XfbinChunk
         }
         o += 8 + 4 * (bc + mc);
     }
-    uint64_t pairs = be32(p + 16);
+    // +16 u16: count of a second u32 reference list (after the "other" list), 0 in almost all chunks;
+    // +18 u16: coord pair count. (Read as one u32 at +16 the two agree whenever the first is 0.)
+    uint16_t extra = be16(p + 16);
+    uint64_t pairs = be16(p + 18);
     if (o + 8 * pairs > n) { err = "pasangan coord anm terpotong"; return false; }
     o += uint32_t(8 * pairs);
     // "other" objects (camera/light/material), one u32 reference each; entries with clump 0xFFFF index this list.
@@ -42,6 +45,9 @@ bool parseAnm(const Xfbin &x, const std::vector<uint8_t> &file, const XfbinChunk
     if (o + 4u * others > n) { err = "daftar objek lain anm terpotong"; return false; }
     for (uint16_t i = 0; i < others; ++i) a.otherRefs.push_back(be32(p + o + 4 * i));
     o += 4u * others;
+    if (o + 4u * extra > n) { err = "daftar referensi tambahan anm terpotong"; return false; }
+    for (uint16_t i = 0; i < extra; ++i) a.extraRefs.push_back(be32(p + o + 4 * i));
+    o += 4u * extra;
     // Partial chunk: only entries before the first non-coord entry are trusted (after a mis-sized non-coord entry
     // the following bytes could be misread as coord entries).
     auto stopPartial = [&](const std::string &why) {
@@ -86,7 +92,7 @@ bool parseAnm(const Xfbin &x, const std::vector<uint8_t> &file, const XfbinChunk
             const uint8_t *q = p + d;
             const bool known = tr.format == 5 || tr.format == 6 || tr.format == 8 || tr.format == 10 || tr.format == 11 ||
                                tr.format == 12 || tr.format == 15 || tr.format == 16 || tr.format == 17 || tr.format == 20 || tr.format == 22 || tr.format == 24 ||
-                               tr.format == 21 || tr.format == 26 || tr.format == 27 || tr.format == 29;
+                               tr.format == 26 || tr.format == 27 || tr.format == 29;   // 21: size known (12 B/key), contents not floats
             for (uint32_t k = 0; known && k < keys; ++k) {
                 AnmKey key{0, {0, 0, 0, 0}};
                 switch (tr.format) {
@@ -104,7 +110,7 @@ bool parseAnm(const Xfbin &x, const std::vector<uint8_t> &file, const XfbinChunk
                     case 24: tr.stepped = true; [[fallthrough]];
                     case 22: key.frame = float(k * a.ticksPerFrame); key.v[0] = bef(q + 4 * k); break;
                     case 15: case 29: key.frame = float(k * a.ticksPerFrame); key.v[0] = float(s16(q + 2 * k)); break;
-                    case 21: case 26: key.frame = float(k * a.ticksPerFrame); for (int j = 0; j < 3; ++j) key.v[size_t(j)] = bef(q + 12 * k + 4 * j); break;
+                    case 26: key.frame = float(k * a.ticksPerFrame); for (int j = 0; j < 3; ++j) key.v[size_t(j)] = bef(q + 12 * k + 4 * j); break;
                     case 17: case 27: key.frame = float(k * a.ticksPerFrame); for (int j = 0; j < 4; ++j) key.v[size_t(j)] = float(s16(q + 8 * k + 2 * j)) / 16384.0f; tr.rotation = true; break;
                     default: break;
                 }

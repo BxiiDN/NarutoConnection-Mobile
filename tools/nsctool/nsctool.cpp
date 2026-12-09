@@ -366,7 +366,7 @@ int main(int argc, char **argv) {
                         char k[96]; snprintf(k, sizeof k, "tipe %u fmt %u slot %u: byte/key %.2f", e.type, t.format, t.index, double(t.byteSize) / t.keyCount);
                         unknownFmt[k]++;
                     }
-                    for (auto &t : e.tracks) if (t.format == 21 || t.format == 26 || t.format == 27 || t.format == 29)
+                    for (auto &t : e.tracks) if (t.format == 21 || t.format == 26 || t.format == 27 || t.format == 29 || t.format == 5 || t.format == 6 || t.format == 16)
                         for (auto &k : t.keys) {
                             auto &st = newFmt[t.format * 100 + t.index];
                             ++st.n;
@@ -475,6 +475,20 @@ int main(int argc, char **argv) {
         printf("format 7 (nibble 15-12 | 11-8 | 7-4 | 3-0): %zu pasangan dengan referensi\n", pairs7);
         for (auto &b : best7) printf("  %s  %zu\n", b.first.c_str(), b.second);
         if (pairs7) printf("  rata-rata selisih error terbaik vs kedua: %.4f\n", margin7 / double(pairs7));
+        return 0;
+    }
+    if (cmd == "anmdump" && argc > 4) {
+        // Hex dump of the start of one nuccChunkAnm: anmdump <root> <xfbin path> <chunk name>
+        Vfs v; if (!mountAll(root, v)) return 1;
+        std::vector<uint8_t> out; std::string err; Xfbin x;
+        if (!v.read(argv[3], out, err) || !parseXfbin(out, x, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+        for (auto *c : x.ofType("nuccChunkAnm")) {
+            if (x.name(*c) != argv[4]) continue;
+            printf("%s: %u byte\n", argv[4], c->dataSize);
+            for (uint32_t i = 0; i < c->dataSize && i < 320; ++i)
+                printf("%02x%s", out[c->dataOffset + i], (i % 16 == 15) ? "\n" : (i % 4 == 3 ? " " : ""));
+            puts("");
+        }
         return 0;
     }
     if (cmd == "nibblestats") {
