@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,48 @@ fun GraphicsScreen(state: AppState) {
                 KeyValue("Pipeline cache", "${r.optLong("pipelineCacheBytes")} byte")
                 r.optJSONArray("failed")?.takeIf { it.length() > 0 }?.let { KeyValue("Gagal", it.join(", "), Nsc.Bad) }
                 r.optString("error").takeIf { it.isNotEmpty() }?.let { KeyValue("Error", it, Nsc.Bad) }
+            }
+        }
+        Panel(title = "Runtime engine: adegan dan aset") {
+            Text(
+                "Mode duel memakai sistem pertarungan generik engine (gerak, dash, lompat, combo, tahan, energi, skill proyektil, " +
+                    "serangan area, AI, kamera duel) dengan figur prosedural. Bukan karakter atau arena dari game.",
+                style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim,
+            )
+            @Composable
+            fun choice(label: String, options: List<String>, cur: Int, offset: Int = 0, set: (Int) -> Unit) {
+                Text(label, style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEachIndexed { k, o -> FilterChip(selected = cur == k + offset, onClick = { set(k + offset); rev++ }, label = { Text(o) }) }
+                }
+            }
+            val archetypes = listOf("Striker (cepat, combo 4)", "Brawler (berat, launcher)")
+            key(rev) {
+                choice("Mode awal", listOf("Terakhir", "Jelajah", "Duel"), prefs.runtimeMode, offset = -1) { prefs.runtimeMode = it }
+                choice("Pemain", archetypes, prefs.playerArchetype) { prefs.playerArchetype = it }
+                choice("Lawan", archetypes, prefs.opponentArchetype) { prefs.opponentArchetype = it }
+                choice("AI lawan", listOf("Mudah", "Normal", "Sulit"), prefs.aiLevel) { prefs.aiLevel = it }
+            }
+            val assetDir = state.services.paths.engineAssets
+            val files = remember(rev) {
+                assetDir.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("obj", "tga", "wav") }
+                    .map { it.relativeTo(assetDir).path }.sorted().toList()
+            }
+            Text("Aset milik pengguna (${assetDir.absolutePath}): OBJ dimuat sebagai properti adegan jelajah (maks. 3, TGA bernama sama " +
+                "sebagai tekstur); sfx/hit.wav, sfx/block.wav, sfx/skill.wav, sfx/ko.wav dipakai sebagai suara duel. " +
+                "Hanya taruh file yang Anda berhak pakai.", style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim)
+            if (files.isEmpty()) Text("Belum ada file OBJ/TGA/WAV.", color = Nsc.TextDim)
+            files.take(30).forEach { KeyValue(it.substringAfterLast('.').uppercase(), it) }
+            NscButton("Muat ulang daftar", onClick = { rev++ })
+            val last = remember(rev) {
+                File(state.services.paths.reports, "runtime_latest.json").takeIf { it.isFile }
+                    ?.let { runCatching { JSONObject(it.readText()).optJSONObject("last") }.getOrNull() }
+            }
+            last?.optJSONObject("checks")?.let { c ->
+                val names = c.keys().asSequence().toList()
+                val ok = names.count { c.optBoolean(it) }
+                StatusPill("Uji interaktif terakhir: $ok/${names.size} komponen teramati", if (ok == names.size) Level.OK else Level.WARN)
+                names.filter { !c.optBoolean(it) }.takeIf { it.isNotEmpty() }?.let { KeyValue("Belum teramati", it.joinToString(", "), Nsc.Warn) }
             }
         }
         Panel(title = "Opsi") {

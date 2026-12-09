@@ -23,6 +23,7 @@
 #include "engine/asset/nud.h"
 #include "engine/asset/skeleton.h"
 #include "engine/asset/anm.h"
+#include "engine/asset/texdecode.h"
 #include "engine/anim/animation.h"
 #include <cmath>
 #include "nscore/assets.h"
@@ -329,8 +330,10 @@ int main(int argc, char **argv) {
         size_t max = argc > 4 ? strtoul(argv[4], nullptr, 0) : ~size_t(0), files = 0;
         uint64_t chunks = 0, ok = 0, partial = 0, entries = 0, coordEntries = 0, matched = 0, withSkel = 0, rotKeys = 0, badNorm = 0, unordered = 0, unknown = 0;
         double worst = 0;
-        std::map<std::string, size_t> why; std::map<int, uint64_t> fmts;
+        std::map<std::string, size_t> unknownFmt; std::map<int, uint64_t> fKeys, fOdd; std::map<std::string, size_t> why, typeCount; std::map<int, uint64_t> fmts;
         std::map<std::string, Skeleton> skelCache;
+        struct NewFmt { uint64_t n = 0, odd = 0, unit = 0; double sum = 0, lo = 1e30, hi = 0; };
+        std::map<int, NewFmt> newFmt;
         for (auto &p : v.list(argc > 3 ? argv[3] : "data/spc/")) {
             if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
             std::vector<uint8_t> out; std::string err; Xfbin x;
@@ -350,11 +353,33 @@ int main(int argc, char **argv) {
             if (!skelCache[key].bones.empty()) sk = &skelCache[key];
             for (auto *c : anms) {
                 ++chunks; AnmClip a;
-                if (!parseAnm(x, out, *c, a, err)) { why[err.substr(0, 40)]++; continue; }
-                ++ok; if (!a.complete) { ++partial; why["(parsial) " + a.stopReason.substr(0, 30)]++; } unknown += a.unknownTracks;
+                if (!parseAnm(x, out, *c, a, err)) {
+                    why[err.substr(0, 40)]++;
+                    if (getenv("NSC_ANM_SHOW")) fprintf(stderr, "GAGAL %s %s (%u byte): %s\n", p.c_str(), x.name(*c).c_str(), c->dataSize, err.c_str());
+                    continue;
+                }
+                ++ok; if (!a.complete && getenv("NSC_ANM_SHOW") && partial < 12) fprintf(stderr, "PARSIAL %s %s: %s\n", p.c_str(), x.name(*c).c_str(), a.stopReason.c_str());
+                if (!a.complete) { ++partial; why["(parsial) " + a.stopReason.substr(0, 30)]++; } unknown += a.unknownTracks;
                 for (auto &e : a.entries) {
                     ++entries;
-                    if (e.type != 1) continue;
+                    for (auto &t : e.tracks) if (t.keys.empty() && t.keyCount) {
+                        char k[96]; snprintf(k, sizeof k, "tipe %u fmt %u slot %u: byte/key %.2f", e.type, t.format, t.index, double(t.byteSize) / t.keyCount);
+                        unknownFmt[k]++;
+                    }
+                    for (auto &t : e.tracks) if (t.format == 21 || t.format == 26 || t.format == 27 || t.format == 29)
+                        for (auto &k : t.keys) {
+                            auto &st = newFmt[t.format * 100 + t.index];
+                            ++st.n;
+                            double nrm = 0; bool fin = true;
+                            for (int j = 0; j < 4; ++j) { fin &= std::isfinite(k.v[size_t(j)]); nrm += double(k.v[size_t(j)]) * k.v[size_t(j)]; }
+                            nrm = std::sqrt(nrm);
+                            if (!fin || nrm > 1e6) { ++st.odd; continue; }
+                            st.sum += nrm; st.lo = std::min(st.lo, nrm); st.hi = std::max(st.hi, nrm);
+                            if (std::fabs(nrm - 1) < 1e-2) ++st.unit;
+                        }
+                    for (auto &t : e.tracks) if (t.format == 22 || t.format == 11 || t.format == 12)
+                        for (auto &k : t.keys) { float f = k.v[0]; ++fKeys[t.format]; if (!std::isfinite(f) || std::fabs(f) > 1e6f || (f != 0 && std::fabs(f) < 1e-20f)) ++fOdd[t.format]; }
+                    if (e.type != 1) { std::string k = "tipe " + std::to_string(e.type); for (auto &t : e.tracks) k += " " + std::to_string(t.index) + ":" + std::to_string(t.format); typeCount[k.substr(0, 60)]++; continue; }
                     ++coordEntries;
                     for (auto &t : e.tracks) {
                         fmts[t.format] += t.keys.size();
@@ -376,7 +401,135 @@ int main(int argc, char **argv) {
         printf("entri %llu (coord %llu), track format tak dikenal %llu\n", (unsigned long long)entries, (unsigned long long)coordEntries, (unsigned long long)unknown);
         printf("key rotasi %llu, |q|-1 > 1e-3: %llu, terburuk %.2e; frame tidak urut %llu\n", (unsigned long long)rotKeys, (unsigned long long)badNorm, worst, (unsigned long long)unordered);
         printf("chunk dengan skeleton karakter %llu, entri coord cocok nama tulang %llu\n", (unsigned long long)withSkel, (unsigned long long)matched);
+        std::vector<std::pair<size_t, std::string>> tc; for (auto &t : typeCount) tc.push_back({t.second, t.first});
+        std::sort(tc.rbegin(), tc.rend()); for (size_t i = 0; i < tc.size() && i < 15; ++i) printf("  entri %s: %zu\n", tc[i].second.c_str(), tc[i].first);
+        for (auto &f : fKeys) printf("format %d: %llu key float, tidak wajar (NaN/inf/>1e6/denormal) %llu\n", f.first, (unsigned long long)f.second, (unsigned long long)fOdd[f.first]);
+        for (auto &u : unknownFmt) printf("  format tak dikenal %s: %zu track\n", u.first.c_str(), u.second);
+        for (auto &f : newFmt)
+            printf("format %d slot %d: %llu key, tidak wajar %llu, |v| rata-rata %.4f (min %.4f maks %.4f), |v|~1 %.1f%%\n", f.first / 100, f.first % 100,
+                   (unsigned long long)f.second.n, (unsigned long long)f.second.odd, f.second.n ? f.second.sum / double(f.second.n - f.second.odd) : 0.0,
+                   f.second.lo, f.second.hi, f.second.n ? 100.0 * double(f.second.unit) / double(f.second.n) : 0.0);
         printf("key per format:"); for (auto &f : fmts) printf(" %d:%llu", f.first, (unsigned long long)f.second); puts("");
+        return 0;
+    }
+    if (cmd == "chanverify") {
+        // Channel order of NUT formats 6/7 from textures that share a name with a texture in a verified format
+        // (BC1/BC2/BC3/RGBA8/BGRA8). Raw 16-bit fields are averaged (normalised to 0..1) and matched to the
+        // reference's R,G,B,A means; the best permutation per texture pair is counted. Numbers only.
+        Vfs v; if (!mountAll(root, v)) return 1;
+        struct Stat { int fmt; uint32_t w, h; double m[4]; };
+        std::map<std::string, std::vector<Stat>> byName;
+        size_t files = 0;
+        for (auto &p : v.list(".xfbin")) {
+            if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
+            std::vector<uint8_t> out; std::string err; Xfbin x;
+            if (!v.read(p, out, err) || !parseXfbin(out, x, err)) continue;
+            ++files;
+            for (auto *c : x.ofType("nuccChunkTexture")) {
+                std::vector<NutTexture> ts;
+                if (!parseTextureChunk(out.data(), out.size(), c->dataOffset, c->dataSize, ts, err) || ts.empty()) continue;
+                const NutTexture &t = ts[0];
+                if (t.width > 1024 || t.height > 1024 || t.mipSizes.empty() || t.dataOffset + t.mipSizes[0] > out.size()) continue;
+                Stat st{t.rawFormat, t.width, t.height, {0, 0, 0, 0}};
+                const uint8_t *d = out.data() + t.dataOffset;
+                size_t px = size_t(t.width) * t.height;
+                if (t.rawFormat == 6 || t.rawFormat == 7) {
+                    if (t.mipSizes[0] < px * 2) continue;
+                    for (size_t i = 0; i < px; ++i) {
+                        uint16_t w = uint16_t(d[2 * i] << 8 | d[2 * i + 1]);
+                        if (t.rawFormat == 6) { st.m[0] += (w >> 15) & 1; st.m[1] += ((w >> 10) & 31) / 31.0; st.m[2] += ((w >> 5) & 31) / 31.0; st.m[3] += (w & 31) / 31.0; }
+                        else for (int k = 0; k < 4; ++k) st.m[k] += ((w >> (12 - 4 * k)) & 15) / 15.0;
+                    }
+                } else if (t.format == TexFormat::BC1 || t.format == TexFormat::BC2 || t.format == TexFormat::BC3 ||
+                           t.format == TexFormat::RGBA8 || t.format == TexFormat::BGRA8) {
+                    std::vector<uint8_t> rgba;
+                    if (!decodeToRgba8(t.format, d, t.width, t.height, rgba)) continue;
+                    for (size_t i = 0; i < px; ++i) for (int k = 0; k < 4; ++k) st.m[k] += rgba[i * 4 + size_t(k)] / 255.0;
+                } else continue;
+                for (double &m : st.m) m /= double(px);
+                byName[x.name(*c)].push_back(st);
+            }
+        }
+        // Match: for each name with a 6/7 texture and a reference, try all 24 field->channel permutations.
+        std::map<std::string, size_t> best6, best7; size_t pairs6 = 0, pairs7 = 0; double margin6 = 0, margin7 = 0;
+        for (auto &kv : byName) {
+            const Stat *ref = nullptr;
+            for (auto &s2 : kv.second) if (s2.fmt != 6 && s2.fmt != 7) { ref = &s2; break; }
+            if (!ref) continue;
+            for (auto &s2 : kv.second) {
+                if (s2.fmt != 6 && s2.fmt != 7) continue;
+                int perm[4] = {0, 1, 2, 3}; double bestErr = 1e9, second = 1e9; std::string bestName;
+                do {
+                    double e = 0; for (int k = 0; k < 4; ++k) e += std::fabs(s2.m[k] - ref->m[perm[k]]);
+                    std::string nm; for (int k = 0; k < 4; ++k) nm += "RGBA"[perm[k]];
+                    if (e < bestErr) { second = bestErr; bestErr = e; bestName = nm; } else if (e < second) second = e;
+                } while (std::next_permutation(perm, perm + 4));
+                if (s2.fmt == 6) { best6[bestName]++; ++pairs6; margin6 += second - bestErr; }
+                else { best7[bestName]++; ++pairs7; margin7 += second - bestErr; }
+            }
+        }
+        printf("file %zu, nama tekstur %zu\n", files, byName.size());
+        printf("format 6 (field bit15 | 14-10 | 9-5 | 4-0): %zu pasangan dengan referensi\n", pairs6);
+        for (auto &b : best6) printf("  %s  %zu\n", b.first.c_str(), b.second);
+        if (pairs6) printf("  rata-rata selisih error terbaik vs kedua: %.4f\n", margin6 / double(pairs6));
+        printf("format 7 (nibble 15-12 | 11-8 | 7-4 | 3-0): %zu pasangan dengan referensi\n", pairs7);
+        for (auto &b : best7) printf("  %s  %zu\n", b.first.c_str(), b.second);
+        if (pairs7) printf("  rata-rata selisih error terbaik vs kedua: %.4f\n", margin7 / double(pairs7));
+        return 0;
+    }
+    if (cmd == "nibblestats") {
+        // Format 6/7 field statistics without a reference texture: for each 16-bit field, the share of pixels at the
+        // field's maximum and at 0, the number of distinct values, and the mean |correlation| with the other fields.
+        // An alpha field is mostly saturated (opaque) or binary and weakly correlated with the colour fields.
+        Vfs v; if (!mountAll(root, v)) return 1;
+        for (int fmt : {6, 7}) {
+            const int shifts6[4] = {15, 10, 5, 0}, bits6[4] = {1, 5, 5, 5}, shifts7[4] = {12, 8, 4, 0}, bits7[4] = {4, 4, 4, 4};
+            const int *sh = fmt == 6 ? shifts6 : shifts7, *bt = fmt == 6 ? bits6 : bits7;
+            double atMax[4] = {}, atZero[4] = {}, s1[4] = {}, s2[4] = {}, sx[4][4] = {};
+            uint64_t n = 0, textures = 0, opaqueLike[4] = {};
+            std::vector<uint64_t> distinct[4];
+            for (int k = 0; k < 4; ++k) distinct[k].assign(32, 0);
+            for (auto &p : v.list(".xfbin")) {
+                if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
+                std::vector<uint8_t> out; std::string err; Xfbin x;
+                if (!v.read(p, out, err) || !parseXfbin(out, x, err)) continue;
+                for (auto *c : x.ofType("nuccChunkTexture")) {
+                    std::vector<NutTexture> ts;
+                    if (!parseTextureChunk(out.data(), out.size(), c->dataOffset, c->dataSize, ts, err) || ts.empty()) continue;
+                    const NutTexture &t = ts[0];
+                    if (t.rawFormat != fmt || t.mipSizes.empty() || t.dataOffset + t.mipSizes[0] > out.size()) continue;
+                    size_t px = std::min<size_t>(size_t(t.width) * t.height, t.mipSizes[0] / 2);
+                    const uint8_t *d = out.data() + t.dataOffset;
+                    ++textures;
+                    uint64_t texMax[4] = {};
+                    for (size_t i = 0; i < px; ++i) {
+                        uint16_t w = uint16_t(d[2 * i] << 8 | d[2 * i + 1]);
+                        double f[4];
+                        for (int k = 0; k < 4; ++k) {
+                            int mx = (1 << bt[k]) - 1, val = (w >> sh[k]) & mx;
+                            f[k] = double(val) / mx;
+                            atMax[k] += val == mx; atZero[k] += val == 0; texMax[k] += val == mx; distinct[k][size_t(val)]++;
+                            s1[k] += f[k]; s2[k] += f[k] * f[k];
+                        }
+                        for (int a = 0; a < 4; ++a) for (int b = 0; b < 4; ++b) sx[a][b] += f[a] * f[b];
+                        ++n;
+                    }
+                    for (int k = 0; k < 4; ++k) opaqueLike[k] += px && texMax[k] == px;
+                }
+            }
+            printf("format %d: %llu tekstur, %llu piksel\n", fmt, (unsigned long long)textures, (unsigned long long)n);
+            if (!n) continue;
+            for (int k = 0; k < 4; ++k) {
+                double mean = s1[k] / n, var = s2[k] / n - mean * mean, corr = 0;
+                for (int o = 0; o < 4; ++o) if (o != k) {
+                    double mo = s1[o] / n, vo = s2[o] / n - mo * mo, cov = sx[k][o] / n - mean * mo;
+                    corr += (var > 1e-12 && vo > 1e-12) ? std::fabs(cov / std::sqrt(var * vo)) / 3 : 0;
+                }
+                int nd = 0; for (auto c : distinct[k]) nd += c > 0;
+                printf("  field %d (bit %d..%d): maks %.1f%%  nol %.1f%%  nilai berbeda %d  |korelasi| rata-rata %.2f  tekstur seluruhnya maks %llu\n",
+                       k, sh[k] + bt[k] - 1, sh[k], 100 * atMax[k] / n, 100 * atZero[k] / n, nd, corr, (unsigned long long)opaqueLike[k]);
+            }
+        }
         return 0;
     }
     fprintf(stderr, "perintah tidak dikenal\n");

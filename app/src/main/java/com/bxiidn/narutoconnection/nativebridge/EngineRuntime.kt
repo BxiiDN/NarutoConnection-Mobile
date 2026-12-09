@@ -10,6 +10,9 @@ object EngineRuntime {
     @JvmStatic external fun nativeStart(
         custom: Boolean, nativeLibDir: String, driverDir: String, driverName: String, tmpDir: String,
         pipelineCachePath: String, renderScale: Float, fpsCap: Int, mipSkip: Int, aspect16x10: Boolean, thermalAuto: Boolean,
+        shadowQuality: Int, fxaa: Boolean, bloom: Boolean, effectsQuality: Int,
+        savePath: String, modOverlayPath: String, assetDir: String,
+        startMode: Int, playerArchetype: Int, opponentArchetype: Int, aiLevel: Int,
     ): String
     @JvmStatic external fun nativeSurface(surface: Surface?, width: Int, height: Int)
     @JvmStatic external fun nativePause(paused: Boolean)

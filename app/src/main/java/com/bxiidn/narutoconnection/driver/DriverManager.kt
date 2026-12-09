@@ -182,6 +182,17 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_MIPSKIP, prefs.textureMipSkip)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_ASPECT, prefs.aspect16x10)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_THERMAL, true)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_SHADOW, prefs.shadowQuality)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_FXAA, prefs.fxaa)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_BLOOM, prefs.bloom)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_EFFECTS, prefs.effectsQuality)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_SAVE, File(paths.saves, "_engine/runtime_state.txt").absolutePath)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_OVERLAY, File(paths.prepared, "vfs_overlay.json").absolutePath)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_ASSETS, paths.engineAssets.absolutePath)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_MODE, prefs.runtimeMode)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_PLAYER, prefs.playerArchetype)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_OPPONENT, prefs.opponentArchetype)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_AI, prefs.aiLevel)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_REPORT, File(paths.reports, "runtime_latest.json").absolutePath)
     }
 

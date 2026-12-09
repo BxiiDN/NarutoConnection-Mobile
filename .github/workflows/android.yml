@@ -20,6 +20,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq cmake g++ libvulkan-dev mesa-vulkan-drivers glslc python3 > /dev/null
+          sudo apt-get install -y -qq vulkan-validationlayers > /dev/null || echo 'validation layers unavailable'
       - name: nscore tests on aarch64 (ASan/UBSan)
         run: |
           uname -m | tee arm64-tests.log
@@ -30,11 +31,21 @@ jobs:
           /tmp/hb/test_nscore /tmp/fx 2>&1 | tee -a arm64-tests.log
           /tmp/hb/test_engine_asset 2>&1 | tee -a arm64-tests.log
           /tmp/hb/test_runtime 2>&1 | tee -a arm64-tests.log
+          /tmp/hb/test_game 2>&1 | tee -a arm64-tests.log
       - name: Engine renderer self-test on aarch64 (lavapipe, procedural content)
         run: |
           set -o pipefail
           test -x /tmp/hb/test_renderer
           VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1) /tmp/hb/test_renderer /tmp/pcache.bin 2>&1 | tee renderer-arm64.log
+          # Same test under the Khronos validation layer (sync + layouts): any validation error fails the job.
+          if ls /usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json >/dev/null 2>&1; then
+            VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1) \
+              /tmp/hb/test_renderer /tmp/pcache-val.bin 2>&1 | tee renderer-validation-arm64.log
+            if grep -q "Validation Error" renderer-validation-arm64.log; then grep -m 20 "Validation Error" renderer-validation-arm64.log; exit 1; fi
+            echo "validation: 0 error"
+          else
+            echo "validation layer tidak tersedia di runner ini"
+          fi
       - name: Vulkan probe on aarch64 (lavapipe, synthetic)
         run: |
           set -o pipefail
@@ -47,6 +58,7 @@ jobs:
             arm64-tests.log
             vkprobe-arm64.json
             renderer-arm64.log
+            renderer-validation-arm64.log
       - name: Push ARM64 test logs to branch ci-logs-arm64
         if: always() && github.event_name != 'pull_request'
         run: |
@@ -87,6 +99,8 @@ jobs:
           /tmp/hostbuild/test_nscore /tmp/fx 2>&1 | tee ci-out/host-tests.log
           test ${PIPESTATUS[0]} -eq 0
           /tmp/hostbuild/test_runtime 2>&1 | tee -a ci-out/host-tests.log
+          test ${PIPESTATUS[0]} -eq 0
+          /tmp/hostbuild/test_game 2>&1 | tee -a ci-out/host-tests.log
           test ${PIPESTATUS[0]} -eq 0
 
       - name: Android SDK packages

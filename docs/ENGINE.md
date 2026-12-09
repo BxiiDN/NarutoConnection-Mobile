@@ -31,42 +31,79 @@ dan tidak menulis apa pun ke folder game. Di perangkat, Scan menjalankan verifik
   mip teratas yang dibuang. Batas FPS 30/60 = FIFO + pembatas waktu frame. `VkPipelineCache` disimpan per driver.
 - Shader GLSL dikompilasi `glslc` NDK saat build.
 
+### Material, cahaya, bayangan, efek (`drawScene`)
+
+| Fitur | Implementasi | Uji lavapipe (`selftest.cpp`, piksel 0–255) |
+|---|---|---|
+| Material | `Material`: kilap, specular, emissive, mode blend (opaque, alpha test, alpha blend, additive), unlit, cast/receive shadow; push constant 112 B (batas jaminan 128 B) | blend benar; urutan transparan B 128 > G 64 |
+| Cahaya | matahari Blinn-Phong + ambien hemisfer + 4 lampu titik (atenuasi halus) + kabut exp2 | lampu dekat 242, jauh 0 |
+| Bayangan | shadow map D16 ortografis, di-snap ke texel (tanpa kedip saat kamera bergerak), PCF 1×1 / 3×3 / 5×5, depth bias | di bawah balok 51, terbuka 183, bayangan mati 189 |
+| Partikel | CPU (`runtime/particles`): emitter, burst, gravitasi, drag, ukuran/warna sepanjang umur, quad menghadap kamera; pipeline additive dan blend | R 235, G 117 |
+| Bloom | bright pass (downsample 2 atau 4) → blur H → blur V | 0 → 55 |
+| Tonemap | HDR R16G16B16A16F → eksposur, ACES, vinyet | abu-abu 157 |
+| AA | FXAA (luma di alpha) | piksel tepi 0 → 308 |
+
+Preset (`renderPreset`): 0 rendah (skala 0,6, 30 FPS, shadow 1024 tanpa PCF, bloom ¼), 1 sedang (0,75, 60 FPS,
+2048 PCF 3×3, bloom ¼), 2 tinggi (1,0, 60 FPS, 2048 PCF 5×5, bloom ½). Pada 2880×1800 skala 0,75 = 2160×1350 internal.
+CI menjalankan uji ini juga di bawah Khronos validation layer; error validasi menggagalkan job.
+
 **Uji mandiri** (`selftest.cpp`, konten prosedural saja): letterbox 16:10, uji depth, render scale nyata, BC1 native
-vs CPU, mip skip, pacing FPS, cache pipeline. Hasil lavapipe (host): LULUS. Di perangkat: Grafis → *Uji renderer*,
-dijalankan di proses `:gpuprobe`. **Belum dijalankan di Pad 6** (perangkat tidak terhubung saat sesi build-6).
+vs CPU, mip skip, pacing FPS, cache pipeline, fitur di tabel atas. Hasil lavapipe (host): LULUS, 0 error validasi.
+Di perangkat: Grafis → *Uji renderer*. **Belum dijalankan di Pad 6.**
 
-Pengaturan launcher yang benar-benar dipakai renderer: render scale, batas FPS, kualitas tekstur, rasio 16:10,
-cache shader. Opsi lain (AA, bayangan, bloom, dst.) tetap terkunci.
+Pengaturan launcher yang dipakai renderer: render scale, batas FPS, kualitas tekstur, rasio 16:10, bayangan (mati /
+rendah / sedang / tinggi), FXAA, bloom, kepadatan efek, cache shader. Motion blur dan anisotropi tetap terkunci.
 
-## Belum ada (urutan kerja berikutnya)
+## Pertarungan generik (`engine/game/combat`)
 
-1. Skinning: id tulang verteks = indeks langsung tulang clump; verteks di ruang model (pose bind).
-   Selesai di engine (`engine/anim`): pose bind dari skeleton (Euler ZYX → kuaternion), matriks invers bind,
-   track keyframe TRS (lerp / slerp / step, loop), palet skin (world × invers bind). Renderer: atribut tulang/bobot
-   per verteks, palet tulang di storage buffer (8.192 matriks per frame), skinning di vertex shader. Diuji dengan
-   batang dua tulang prosedural (self-test renderer, lavapipe). Belum: decoding track `nuccChunkAnm` ke `Clip`.
-2. `nuccChunkAnm` (`engine/asset/anm`): header, tabel clump, pasangan coord (induk, anak), lalu entri
-   (u16 clump, u16 coord, u16 tipe, u16 jumlah track) dengan header track (indeks, format, jumlah key, ukuran) dan
-   data per track yang dipadatkan ke 4 byte. Slot: 0 posisi, 1 rotasi, 2 skala, 3 opasitas. Format terdekode:
-   5/6 vec3 (konstan/berkey), 8 Euler derajat, 10 kuaternion berkey, 11/12 float, 15 s16 per frame,
-   16 vec3 Q12 per frame, 17 kuaternion Q14 per frame. Entri non-coord (kamera/lampu/material) belum dipahami:
-   chunk berhenti di sana dan hanya entri coord sebelumnya yang dipakai (ditandai parsial).
-   Seluruh `data/spc` (1.712 file): 30.092/30.252 chunk terurai (16.757 lengkap, 13.335 parsial), 160 gagal;
-   55,4 juta key rotasi, 0,002% bukan kuaternion satuan (dibuang saat konversi); 1,6 juta entri coord cocok nama
-   tulang skeleton karakternya. `anmToClip` mengubahnya ke `Clip` engine (30 FPS).
-2. Pengikatan material → tekstur (`nuccChunkMaterial`), format NUT 6/7, urutan byte RGB565 (baru ukuran yang terverifikasi).
-3. Penampil arena di perangkat (SurfaceView + swapchain) setelah poin 1–2 terverifikasi.
-4. Animasi `nuccChunkAnm`, kamera, collision (`nuccChunkModelHit`), lalu logika pertarungan, chakra, ninjutsu,
-   audio (ADX2/HCA), input.
+Sistem duel 3D generik dengan konten engine sendiri (arketipe Striker dan Brawler, figur prosedural). Tidak meniru
+karakter, jurus, angka, atau arena game mana pun.
 
-Logika pertarungan asli ada di kode `NSUNSC.exe`; mesin native harus mengimplementasikannya ulang. Itu
-pekerjaan terbesar dan belum dimulai.
+- Gerak, dash, lompat dengan gravitasi, tahan (chip 10%, hanya dari depan), isi energi, regen energi.
+- Combo berantai (tekan serang saat recovery), skala damage −10% per hit (minimum 50%), hitstun, knockback, launcher.
+- Hitbox bola di depan penyerang terhadap kapsul vertikal lawan; skill proyektil (biaya energi); serangan area.
+- KO, waktu habis (HP persen terbanyak menang), batas arena melingkar, rintangan AABB, pemisahan badan.
+- AI 3 tingkat (waktu reaksi, peluang tahan, hukuman saat lawan recovery, ragu-ragu di tingkat rendah).
+- Kamera duel: tegak lurus garis kedua petarung, tidak berpindah sisi saat mereka bertukar posisi, jarak menyesuaikan.
+
+Uji host `tests/host/test_game.cpp` (ASan/UBSan): damage dan block, combo 4 hit dengan skala, proyektil, isi energi,
+serangan area, KO, waktu habis, batas arena dan rintangan, determinisme, AI sulit vs mudah 20/20 menang, kamera
+membingkai kedua petarung.
+
+## Aset terbuka, save, mod
+
+- `asset/open_formats`: OBJ (fan, indeks negatif, normal dihitung), WAV (PCM 16/24/32, float, extensible; resample
+  ke 48 kHz stereo), TGA (tipe 2/10, 24/32 bpp).
+- `asset/asset_manager`: path relatif saja (menolak absolut, `..`, `.`, backslash), overlay mod lebih dulu, cache LRU,
+  dekode bersama (`weak_ptr`), permintaan async lewat pool worker + `poll()`.
+- `asset/vfs_overlay`: membaca `prepared/vfs_overlay.json` (format `nsc-vfs-overlay` v1 dari Mods); pencarian
+  case-insensitive.
+- `runtime/savestate`: kunci=nilai + CRC32, tulis atomik (tmp, fsync, rename), cadangan `.bak` dipakai bila file
+  utama rusak.
+
+Folder aset pengguna: `NSConnection/engine_assets`. Isinya hanya file milik pengguna sendiri; APK tidak memuat aset.
 
 ## Runtime Android (`engine/runtime`, proses `:engine`)
 
-Dibuka dari Grafis → "Jalankan runtime engine (adegan uji)", dengan driver terpilih (sistem atau Turnip lewat
-libadrenotools) dan pengaturan grafis peluncur. Adegannya konten uji prosedural (lantai kotak-kotak, balok, figur
-kolom dua tulang); tidak memuat aset game.
+Dibuka dari Grafis → "Jalankan runtime engine", dengan driver terpilih (sistem atau Turnip lewat libadrenotools),
+pengaturan grafis peluncur, dan pilihan di panel *Runtime engine* (mode awal jelajah/duel, arketipe pemain dan
+lawan, tingkat AI). Mode jelajah: lantai, balok, figur dua tulang beranimasi, panel kaca transparan, lampu emisif,
+api partikel dengan lampu titik berkedip, hingga 3 OBJ milik pengguna. Mode duel: sistem pertarungan di atas,
+bar HP/energi billboard, percikan hit, jejak proyektil, aura isi energi, lampu titik pada proyektil. Tombol Mode
+(atau Select di gamepad) berganti mode. Tidak memuat aset game.
+
+Kontrol sentuh (`PadView`): stik virtual kiri; tombol Serang, Lompat, Skill, Dash, Tahan, Isi, Spesial; sentuhan di
+luar kontrol = drag/pinch kamera. Gamepad: A serang, B lompat, X skill, Y isi, L1 tahan, R1 dash, Start spesial,
+Select mode, stik kiri/D-pad gerak, stik kanan & trigger kamera.
+
+Save: posisi kamera/figur, mode, menang/kalah ditulis saat pause, tiap 30 s, setelah tiap ronde, dan saat keluar
+(`saves/_engine/runtime_state.txt`). Overlay mod dimuat ke asset manager saat start. Governor termal level 1:
+30 FPS, PCF mati, bloom ¼; level 2: juga skala ×0,75, shadow 1024, bloom mati, partikel ½.
+
+**Uji interaktif**: overlay menampilkan daftar cek 21 komponen (frame, bayangan, bloom, FXAA, partikel, transparan,
+animasi, kamera, sentuh, gamepad, audio, save dimuat/ditulis, overlay mod, aset pengguna, hit, block, skill,
+spesial, KO, API termal) yang menyala hanya saat komponen benar-benar teramati berjalan. Hasil terakhir tampil di
+panel Grafis dari `reports/runtime_latest.json`.
 
 | Modul | Isi | Uji |
 |---|---|---|
@@ -77,5 +114,7 @@ kolom dua tulang); tidak memuat aset game.
 | `audio` | mixer float stereo 48 kHz (voice, loop, gain, clamp) + stream AAudio low-latency | mixer host; AAudio perangkat belum |
 | `input` | sentuhan (drag, pinch), sumbu & tombol gamepad, snapshot per frame | host |
 | `collision` | bola vs AABB dan bidang tanah, push-out iteratif | host |
+| `particles` | emitter CPU, 16.384 quad maks | host (ASan/UBSan) |
+| `savestate` | save atomik + CRC + cadangan | host |
 
 Overlay diagnostik diperbarui 2×/detik; nilai terburuk ditulis ke `reports/runtime_latest.json` saat keluar.

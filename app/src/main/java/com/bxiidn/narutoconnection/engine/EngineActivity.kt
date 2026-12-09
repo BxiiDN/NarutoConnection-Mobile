@@ -19,23 +19,28 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Native engine runtime on a SurfaceView, in the isolated ":engine" process. The scene is procedural
- * engine test content (no game assets): it exercises the Vulkan renderer, skinning, camera, collision,
- * input, AAudio, diagnostics and the thermal governor on the device.
+ * Native engine runtime on a SurfaceView, in the isolated ":engine" process. Explore and duel modes use
+ * procedural engine content plus the user's own OBJ/TGA/WAV files (no game assets). The overlay shows a
+ * component checklist (interactive test) and diagnostics; the report is written on exit.
  */
 class EngineActivity : Activity(), SurfaceHolder.Callback {
     companion object {
         const val EXTRA_CUSTOM = "custom"; const val EXTRA_DRIVER_DIR = "driverDir"; const val EXTRA_DRIVER_NAME = "driverName"
         const val EXTRA_CACHE = "cache"; const val EXTRA_SCALE = "scale"; const val EXTRA_FPS = "fps"
         const val EXTRA_MIPSKIP = "mipSkip"; const val EXTRA_ASPECT = "aspect"; const val EXTRA_THERMAL = "thermal"
-        const val EXTRA_REPORT = "report"
+        const val EXTRA_REPORT = "report"; const val EXTRA_SHADOW = "shadow"; const val EXTRA_FXAA = "fxaa"
+        const val EXTRA_BLOOM = "bloom"; const val EXTRA_EFFECTS = "effects"; const val EXTRA_SAVE = "save"
+        const val EXTRA_OVERLAY = "overlay"; const val EXTRA_ASSETS = "assets"; const val EXTRA_MODE = "mode"
+        const val EXTRA_PLAYER = "player"; const val EXTRA_OPPONENT = "opponent"; const val EXTRA_AI = "ai"
     }
     private lateinit var overlay: TextView
+    private lateinit var pad: PadView
     private val ui = Handler(Looper.getMainLooper())
     private var started = false
     private var startError = ""
     private var report: File? = null
     private var maxSeen = JSONObject()
+    private var compact = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,9 +53,11 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
         }
         val root = FrameLayout(this)
         root.addView(surface, FrameLayout.LayoutParams(-1, -1))
+        pad = PadView(this)
+        root.addView(pad, FrameLayout.LayoutParams(-1, -1))
         root.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+        overlay.setOnClickListener { compact = !compact }
         setContentView(root)
-        surface.setOnTouchListener { _, e -> touches(e); true }
         report = intent.getStringExtra(EXTRA_REPORT)?.let { File(it) }
         val i = intent
         val tmp = File(cacheDir, "engine_tmp").apply { mkdirs() }.absolutePath + "/"
@@ -60,7 +67,12 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
             i.getStringExtra(EXTRA_CACHE) ?: File(cacheDir, "pipeline_engine.bin").absolutePath,
             i.getFloatExtra(EXTRA_SCALE, 0.75f), i.getIntExtra(EXTRA_FPS, 60), i.getIntExtra(EXTRA_MIPSKIP, 0),
             i.getBooleanExtra(EXTRA_ASPECT, true), i.getBooleanExtra(EXTRA_THERMAL, true),
+            i.getIntExtra(EXTRA_SHADOW, 2), i.getBooleanExtra(EXTRA_FXAA, true), i.getBooleanExtra(EXTRA_BLOOM, true),
+            i.getIntExtra(EXTRA_EFFECTS, 1), i.getStringExtra(EXTRA_SAVE) ?: File(filesDir, "runtime_state.txt").absolutePath,
+            i.getStringExtra(EXTRA_OVERLAY) ?: "", i.getStringExtra(EXTRA_ASSETS) ?: "",
+            i.getIntExtra(EXTRA_MODE, 1), i.getIntExtra(EXTRA_PLAYER, 0), i.getIntExtra(EXTRA_OPPONENT, 1), i.getIntExtra(EXTRA_AI, 1),
         )
+        pad.fightMode = i.getIntExtra(EXTRA_MODE, 1) != 0
         started = startError.isEmpty()
         ui.post(tick)
     }
@@ -69,6 +81,7 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
         override fun run() {
             val j = if (started) runCatching { JSONObject(EngineRuntime.nativeDiagnostics()) }.getOrDefault(JSONObject()) else JSONObject()
             overlay.text = if (!started) "Runtime gagal: $startError" else format(j)
+            if (j.has("mode")) pad.fightMode = j.optInt("mode") == 1
             if (started && j.has("fps")) {
                 // Keep worst values for the report written on exit.
                 for (k in listOf("frameMsMax", "cpuC", "gpuC", "skinC", "rssMiB", "thermalLevel")) {
@@ -80,7 +93,30 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    private val checkLabels = linkedMapOf(
+        "frames" to "frame", "shadows" to "bayangan", "bloom" to "bloom", "fxaa" to "FXAA", "particles" to "partikel",
+        "transparency" to "transparan", "animation" to "animasi", "camera" to "kamera", "touch" to "sentuh", "gamepad" to "gamepad",
+        "audio" to "audio", "saveLoaded" to "save dimuat", "saveWritten" to "save ditulis", "modOverlay" to "overlay mod",
+        "userAssets" to "aset pengguna", "hit" to "hit", "block" to "block", "skill" to "skill", "special" to "spesial", "ko" to "KO",
+        "thermalApi" to "API termal",
+    )
+
     private fun format(j: JSONObject): String = buildString {
+        j.optJSONObject("fight")?.takeIf { j.optInt("mode") == 1 }?.let { f ->
+            val hp = f.optJSONArray("hp"); val en = f.optJSONArray("energy")
+            append("DUEL  HP %.0f vs %.0f  energi %.0f vs %.0f  combo %d  waktu %.0f  menang %d / kalah %d  AI %d\n".format(
+                hp?.optDouble(0) ?: 0.0, hp?.optDouble(1) ?: 0.0, en?.optDouble(0) ?: 0.0, en?.optDouble(1) ?: 0.0,
+                f.optInt("combo"), f.optDouble("time"), f.optInt("wins"), f.optInt("losses"), f.optInt("ai")))
+        }
+        j.optJSONObject("checks")?.let { c ->
+            val ok = checkLabels.filterKeys { c.optBoolean(it) }.values; val todo = checkLabels.filterKeys { !c.optBoolean(it) }.values
+            append("cek komponen ${ok.size}/${checkLabels.size}")
+            if (todo.isNotEmpty()) append("  belum: ${todo.joinToString(", ")}")
+            append("\n")
+        }
+        append("FPS %.1f  frame p99 %.1f ms  internal %dx%d  termal L%d  bayangan %d  partikel %d\n".format(j.optDouble("fps"),
+            j.optDouble("frameMsP99"), j.optInt("internalW"), j.optInt("internalH"), j.optInt("thermalLevel"), j.optInt("shadowMap"), j.optInt("particles")))
+        if (compact) { append(j.optString("status")); append("  (ketuk untuk detail)"); return@buildString }
         append("FPS %.1f (cap %d)  frame avg %.1f / p99 %.1f / max %.1f ms\n".format(
             j.optDouble("fps"), j.optInt("fpsCap"), j.optDouble("frameMsAvg"), j.optDouble("frameMsP99"), j.optDouble("frameMsMax")))
         append("internal %dx%d  skala %.2f  termal L%d (%s)  status API %d  headroom %.2f\n".format(j.optInt("internalW"), j.optInt("internalH"),
@@ -91,19 +127,6 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
         append("GPU busy ${j.optInt("gpuBusy", -1).let { if (it < 0) "-" else "$it%" }}  ${j.optLong("gpuMHz", -1).let { if (it < 0) "" else "$it MHz" }}\n")
         append("audio ${if (j.optBoolean("audio")) "AAudio aktif" else "tidak aktif"}  worker ${j.optInt("workers")}  cache ${j.optInt("cacheBudgetMiB")} MiB\n")
         append(j.optString("status"))
-    }
-
-    private fun touches(e: MotionEvent) {
-        val n = if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) 0 else e.pointerCount
-        val ids = IntArray(n); val xy = FloatArray(n * 2)
-        var k = 0
-        for (p in 0 until e.pointerCount) {
-            if (k >= n) break
-            if (e.actionMasked == MotionEvent.ACTION_POINTER_UP && p == e.actionIndex) continue
-            ids[k] = e.getPointerId(p); xy[2 * k] = e.getX(p); xy[2 * k + 1] = e.getY(p); k++
-        }
-        EngineRuntime.nativeTouches(ids, xy, k)
-        if (e.actionMasked == MotionEvent.ACTION_DOWN && e.x < 200 && e.y > (window.decorView.height - 200)) EngineRuntime.nativeTone(660f)
     }
 
     override fun onGenericMotionEvent(e: MotionEvent): Boolean {
@@ -127,7 +150,6 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
         }
         if (bit < 0) return false
         EngineRuntime.nativeButton(bit, down)
-        if (down && bit == 0) EngineRuntime.nativeTone(440f)
         return true
     }
 

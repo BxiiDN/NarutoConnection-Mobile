@@ -34,12 +34,20 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(NSC_SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/engine/shaders)
 set(NSC_GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
 file(MAKE_DIRECTORY ${NSC_GEN})
-add_custom_command(OUTPUT ${NSC_GEN}/mesh_spv.h
+add_custom_command(OUTPUT ${NSC_GEN}/engine_spv.h
     COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/mesh.vert -o ${NSC_GEN}/mesh.vert.spv
     COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/mesh.frag -o ${NSC_GEN}/mesh.frag.spv
-    COMMAND ${Python3_EXECUTABLE} ${NSC_SHADERS}/embed_spv.py ${NSC_GEN}/mesh_spv.h
-            mesh_vert_spv=${NSC_GEN}/mesh.vert.spv mesh_frag_spv=${NSC_GEN}/mesh.frag.spv
-    DEPENDS ${NSC_SHADERS}/mesh.vert ${NSC_SHADERS}/mesh.frag ${NSC_SHADERS}/embed_spv.py)
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/shadow.vert -o ${NSC_GEN}/shadow.vert.spv
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/particle.vert -o ${NSC_GEN}/particle.vert.spv
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/particle.frag -o ${NSC_GEN}/particle.frag.spv
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/post.vert -o ${NSC_GEN}/post.vert.spv
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/bright.frag -o ${NSC_GEN}/bright.frag.spv
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/blur.frag -o ${NSC_GEN}/blur.frag.spv
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/composite.frag -o ${NSC_GEN}/composite.frag.spv
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/fxaa.frag -o ${NSC_GEN}/fxaa.frag.spv
+    COMMAND ${Python3_EXECUTABLE} ${NSC_SHADERS}/embed_spv.py ${NSC_GEN}/engine_spv.h
+            mesh_vert_spv=${NSC_GEN}/mesh.vert.spv mesh_frag_spv=${NSC_GEN}/mesh.frag.spv shadow_vert_spv=${NSC_GEN}/shadow.vert.spv particle_vert_spv=${NSC_GEN}/particle.vert.spv particle_frag_spv=${NSC_GEN}/particle.frag.spv post_vert_spv=${NSC_GEN}/post.vert.spv bright_frag_spv=${NSC_GEN}/bright.frag.spv blur_frag_spv=${NSC_GEN}/blur.frag.spv composite_frag_spv=${NSC_GEN}/composite.frag.spv fxaa_frag_spv=${NSC_GEN}/fxaa.frag.spv
+    DEPENDS ${NSC_SHADERS}/mesh.vert ${NSC_SHADERS}/mesh.frag ${NSC_SHADERS}/shadow.vert ${NSC_SHADERS}/particle.vert ${NSC_SHADERS}/particle.frag ${NSC_SHADERS}/post.vert ${NSC_SHADERS}/bright.frag ${NSC_SHADERS}/blur.frag ${NSC_SHADERS}/composite.frag ${NSC_SHADERS}/fxaa.frag ${NSC_SHADERS}/frame.glsl ${NSC_SHADERS}/embed_spv.py)
 
 add_library(nscvkprobe SHARED
     jni_vkprobe.cpp
@@ -55,9 +63,15 @@ add_library(nscvkprobe SHARED
     engine/runtime/audio.cpp
     engine/runtime/input.cpp
     engine/runtime/collision.cpp
+    engine/runtime/particles.cpp
+    engine/runtime/savestate.cpp
+    engine/game/combat.cpp
+    engine/asset/asset_manager.cpp
+    engine/asset/open_formats.cpp
+    engine/asset/vfs_overlay.cpp
     engine/asset/texdecode.cpp
     engine/asset/ntp3.cpp
-    ${NSC_GEN}/mesh_spv.h)
+    ${NSC_GEN}/engine_spv.h)
 target_include_directories(nscvkprobe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${NSC_GEN})
 target_compile_options(nscvkprobe PRIVATE -Wall -Wextra -Wno-missing-field-initializers -O2)
 target_link_libraries(nscvkprobe log dl android aaudio)

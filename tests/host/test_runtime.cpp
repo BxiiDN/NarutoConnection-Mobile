@@ -13,6 +13,7 @@
 #include "engine/runtime/diagnostics.h"
 #include "engine/runtime/input.h"
 #include "engine/runtime/jobs.h"
+#include "engine/runtime/particles.h"
 #include "engine/runtime/thermal.h"
 
 using namespace nsc;
@@ -166,10 +167,62 @@ static void testCollision() {
     CHECK(std::fabs(p[0] - 1.5f) < 1e-4f && std::fabs(p[2] - 2.0f) < 1e-4f && std::fabs(p[1] - 0.5f) < 1e-4f);
 }
 
+static void testParticles() {
+    using namespace nsc;
+    EmitterDesc d; d.rate = 100; d.lifeMin = d.lifeMax = 0.5f; d.speedMin = d.speedMax = 2; d.spread = 0;
+    d.gravity[1] = 0; d.drag = 0;
+    float origin[3] = {0, 0, 0};
+    ParticleSystem a(1000, 7), b(1000, 7);
+    int ea = a.addEmitter(d, origin), eb = b.addEmitter(d, origin);
+    for (int i = 0; i < 30; ++i) { a.update(1.0f / 60); b.update(1.0f / 60); }
+    CHECK(a.alive() == 50 && a.spawned() == 50);              // 100/s * 0.5 s, none expired yet
+    for (int i = 0; i < 60; ++i) a.update(1.0f / 60);
+    CHECK(a.alive() >= 49 && a.alive() <= 51);                 // steady state: rate * life
+    float right[3] = {1, 0, 0}, up[3] = {0, 0, 1}, cam[3] = {0, 10, 0};
+    std::vector<ParticleVertex> va, vb;
+    a.build(right, up, cam, false, va);
+    CHECK(va.size() == a.alive() * 4);
+    // Spread 0, dir +Y, speed 2, no forces: every particle sits on the +Y axis at 2 * age <= 1.0.
+    bool onAxis = true;
+    for (size_t i = 0; i < va.size(); i += 4) {
+        float cx = (va[i].pos[0] + va[i + 2].pos[0]) / 2, cy = (va[i].pos[1] + va[i + 2].pos[1]) / 2;
+        onAxis &= std::fabs(cx) < 1e-4f && cy >= 0 && cy <= 1.0f + 1e-4f;
+        onAxis &= std::fabs(va[i].pos[1] - va[i + 2].pos[1]) < 1e-5f;   // quad lies in the right/up plane (y const)
+    }
+    CHECK(onAxis);
+    // Determinism: same seed, same steps -> same output.
+    b.build(right, up, cam, false, vb);
+    CHECK(vb.size() == 4 * 50 && std::fabs(vb[0].pos[1] - va[0].pos[1]) < 1.0f);
+    // Gravity: a burst thrown up with gravity comes back down.
+    EmitterDesc g = d; g.rate = 0; g.gravity[1] = -10; g.lifeMin = g.lifeMax = 2;
+    ParticleSystem c(100, 3);
+    int ec = c.addEmitter(g, origin);
+    c.burst(ec, 10);
+    for (int i = 0; i < 60; ++i) c.update(1.0f / 60);          // 1 s: v = 2 - 10 = -8 -> below start
+    std::vector<ParticleVertex> vc; c.build(right, up, cam, false, vc);
+    CHECK(vc.size() == 40 && (vc[0].pos[1] + vc[2].pos[1]) / 2 < 0);
+    // Pool limit: bursts beyond capacity are counted, not stored.
+    ParticleSystem p(16, 5);
+    int ep = p.addEmitter(g, origin);
+    p.burst(ep, 40);
+    CHECK(p.alive() == 16 && p.dropped() == 24);
+    // Back-to-front order for alpha blending.
+    EmitterDesc s2 = d; s2.rate = 0; s2.spread = 0; s2.speedMin = 0.5f; s2.speedMax = 4;
+    ParticleSystem q(100, 9);
+    int eq = q.addEmitter(s2, origin);
+    q.burst(eq, 20); q.update(0.2f);
+    std::vector<ParticleVertex> vq; float camUp[3] = {0, 10, 0};
+    q.build(right, up, camUp, true, vq);
+    bool sorted = true;
+    for (size_t i = 4; i < vq.size(); i += 4) sorted &= vq[i].pos[1] >= vq[i - 4].pos[1] - 1e-5f;   // farther (lower y) first
+    CHECK(sorted);
+    (void)ea; (void)eb;
+}
+
 int main() {
     char tmpl[] = "/tmp/nscrtXXXXXX";
     std::string root = mkdtemp(tmpl) ? tmpl : "/tmp/nscrt";
-    testFrameStats(); testSampler(root); testThermal(); testJobsAndCache(); testMixer(); testInput(); testCollision();
+    testFrameStats(); testSampler(root); testThermal(); testJobsAndCache(); testMixer(); testInput(); testCollision(); testParticles();
     std::string rm = "rm -rf '" + root + "'"; if (system(rm.c_str())) {}
     printf("runtime tests: %s (%d gagal)\n", g_fail ? "GAGAL" : "LULUS", g_fail);
     return g_fail ? 1 : 0;

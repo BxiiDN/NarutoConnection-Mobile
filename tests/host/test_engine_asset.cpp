@@ -258,8 +258,32 @@ static void testAnmToClip() {
     CHECK(near(pose[0].t[0], 0));                                      // root untouched
 }
 
+static void testAnmProperties() {
+    // Camera (type 2) with keyed position and FOV; material (type 4) with a stepped UV track (format 24).
+    AnmClip ac; ac.frames = 10;
+    AnmEntry cam; cam.type = 2; cam.clump = 0xFFFF;
+    AnmTrack pos; pos.index = 0; pos.format = 6; pos.keys = {{0, {0, 0, 0, 0}}, {10, {10, 20, 0, 0}}};
+    AnmTrack fov; fov.index = 2; fov.format = 12; fov.keys = {{0, {40, 0, 0, 0}}, {10, {60, 0, 0, 0}}};
+    cam.tracks = {pos, fov};
+    AnmEntry mat; mat.type = 4;
+    AnmTrack uv; uv.index = 0; uv.format = 24; uv.stepped = true; uv.keys = {{0, {0, 0, 0, 0}}, {1, {0.2f, 0, 0, 0}}, {2, {0.4f, 0, 0, 0}}};
+    mat.tracks = {uv};
+    AnmEntry bone; bone.type = 1; bone.tracks = {pos};
+    ac.entries = {bone, cam, mat};
+    PropertyClip pc;
+    anmToProperties(ac, 10.0f, pc);
+    CHECK(pc.objects.size() == 2 && pc.objects[0].type == 2 && pc.objects[1].type == 4);
+    const PropertyTrack *p = pc.objects[0].slot(0), *f = pc.objects[0].slot(2), *u = pc.objects[1].slot(0);
+    CHECK(p && f && u && p->components == 3 && f->components == 1);
+    auto v = sampleProperty(*p, 0.5f);
+    CHECK(near(v[0], 5) && near(v[1], 10));
+    CHECK(near(sampleProperty(*f, 0.25f)[0], 45));
+    CHECK(near(sampleProperty(*u, 0.15f)[0], 0.2f));      // stepped: holds key 1 until key 2
+    CHECK(near(sampleProperty(*u, 5.0f)[0], 0.4f));       // clamped past the end
+}
+
 int main() {
-    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton(); testNudSkinnedType1(); testAnimation(); test16bit(); testAnmToClip();
+    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton(); testNudSkinnedType1(); testAnimation(); test16bit(); testAnmToClip(); testAnmProperties();
     printf("engine asset tests: %s (%d gagal)\n", fails ? "GAGAL" : "LULUS", fails);
     return fails ? 1 : 0;
 }

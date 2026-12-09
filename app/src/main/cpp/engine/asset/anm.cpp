@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include "anm.h"
 
 #include <cmath>
@@ -36,6 +37,11 @@ bool parseAnm(const Xfbin &x, const std::vector<uint8_t> &file, const XfbinChunk
     uint64_t pairs = be32(p + 16);
     if (o + 8 * pairs > n) { err = "pasangan coord anm terpotong"; return false; }
     o += uint32_t(8 * pairs);
+    // "other" objects (camera/light/material), one u32 reference each; entries with clump 0xFFFF index this list.
+    uint16_t others = be16(p + 14);
+    if (o + 4u * others > n) { err = "daftar objek lain anm terpotong"; return false; }
+    for (uint16_t i = 0; i < others; ++i) a.otherRefs.push_back(be32(p + o + 4 * i));
+    o += 4u * others;
     // Partial chunk: only entries before the first non-coord entry are trusted (after a mis-sized non-coord entry
     // the following bytes could be misread as coord entries).
     auto stopPartial = [&](const std::string &why) {
@@ -65,16 +71,22 @@ bool parseAnm(const Xfbin &x, const std::vector<uint8_t> &file, const XfbinChunk
                 case 12: size = 8 * keys; break;
                 case 15: size = 2 * keys; break;
                 case 16: size = 6 * keys; break;
-                case 17: size = 8 * keys; break;
+                case 20: size = 3 * keys; break;
+                case 22: case 24: size = 4 * keys; break;
+                case 17: case 27: size = 8 * keys; break;
+                case 21: case 26: size = 12 * keys; break;
+                case 29: size = 2 * keys; break;
                 default: size = field; break;
             }
             if (d + uint64_t(size) > n) {
                 err = "data track melewati chunk (format " + std::to_string(tr.format) + ")";
                 return en.type == 1 ? false : stopPartial(err);
             }
+            tr.keyCount = uint16_t(keys); tr.byteSize = size;
             const uint8_t *q = p + d;
             const bool known = tr.format == 5 || tr.format == 6 || tr.format == 8 || tr.format == 10 || tr.format == 11 ||
-                               tr.format == 12 || tr.format == 15 || tr.format == 16 || tr.format == 17;
+                               tr.format == 12 || tr.format == 15 || tr.format == 16 || tr.format == 17 || tr.format == 20 || tr.format == 22 || tr.format == 24 ||
+                               tr.format == 21 || tr.format == 26 || tr.format == 27 || tr.format == 29;
             for (uint32_t k = 0; known && k < keys; ++k) {
                 AnmKey key{0, {0, 0, 0, 0}};
                 switch (tr.format) {
@@ -88,8 +100,12 @@ bool parseAnm(const Xfbin &x, const std::vector<uint8_t> &file, const XfbinChunk
                     case 11: key.v[0] = bef(q + 4 * k); break;
                     case 12: key.frame = float(be32(q + 8 * k)); key.v[0] = bef(q + 8 * k + 4); break;
                     case 16: key.frame = float(k * a.ticksPerFrame); for (int j = 0; j < 3; ++j) key.v[size_t(j)] = float(s16(q + 6 * k + 2 * j)) / 4096.0f; break;
-                    case 15: key.frame = float(k * a.ticksPerFrame); key.v[0] = float(s16(q + 2 * k)); break;
-                    case 17: key.frame = float(k * a.ticksPerFrame); for (int j = 0; j < 4; ++j) key.v[size_t(j)] = float(s16(q + 8 * k + 2 * j)) / 16384.0f; tr.rotation = true; break;
+                    case 20: key.frame = float(k * a.ticksPerFrame); for (int j = 0; j < 3; ++j) key.v[size_t(j)] = q[3 * k + uint32_t(j)] / 255.0f; break;
+                    case 24: tr.stepped = true; [[fallthrough]];
+                    case 22: key.frame = float(k * a.ticksPerFrame); key.v[0] = bef(q + 4 * k); break;
+                    case 15: case 29: key.frame = float(k * a.ticksPerFrame); key.v[0] = float(s16(q + 2 * k)); break;
+                    case 21: case 26: key.frame = float(k * a.ticksPerFrame); for (int j = 0; j < 3; ++j) key.v[size_t(j)] = bef(q + 12 * k + 4 * j); break;
+                    case 17: case 27: key.frame = float(k * a.ticksPerFrame); for (int j = 0; j < 4; ++j) key.v[size_t(j)] = float(s16(q + 8 * k + 2 * j)) / 16384.0f; tr.rotation = true; break;
                     default: break;
                 }
                 if (tr.format == 6 || tr.format == 10 || tr.format == 12) {
@@ -134,6 +150,7 @@ size_t anmToClip(const AnmClip &a, const Skeleton &sk, float fps, Clip &out) {
             if (t.index > 2 || t.keys.empty()) continue;   // opacity not used by the skeleton
             Track tr;
             tr.bone = it->second;
+            if (t.stepped) tr.interp = Interp::Step;
             tr.channel = t.index == 0 ? Channel::Translation : t.index == 1 ? Channel::Rotation : Channel::Scale;
             if ((tr.channel == Channel::Rotation) != t.rotation) continue;   // unexpected encoding for this slot
             for (const AnmKey &k : t.keys) {
@@ -151,6 +168,47 @@ size_t anmToClip(const AnmClip &a, const Skeleton &sk, float fps, Clip &out) {
         }
     }
     return matched;
+}
+
+void anmToProperties(const AnmClip &a, float fps, PropertyClip &out) {
+    out = PropertyClip{};
+    out.duration = a.frames / fps;
+    out.loop = a.loop;
+    for (const AnmEntry &e : a.entries) {
+        if (e.type == 1) continue;
+        PropertyObject o;
+        o.type = e.type; o.clump = e.clump; o.coord = e.coord;
+        for (const AnmTrack &t : e.tracks) {
+            if (t.keys.empty()) continue;
+            PropertyTrack p;
+            p.slot = t.index; p.format = t.format; p.stepped = t.stepped; p.rotation = t.rotation;
+            p.components = t.rotation ? 4 : (t.format == 5 || t.format == 6 || t.format == 16 || t.format == 20) ? 3 : 1;
+            for (const AnmKey &k : t.keys) {
+                float tm = k.frame / fps;
+                if (!p.times.empty() && tm <= p.times.back()) continue;
+                p.times.push_back(tm);
+                p.values.push_back(k.v);
+            }
+            o.tracks.push_back(std::move(p));
+        }
+        out.objects.push_back(std::move(o));
+    }
+}
+
+std::array<float, 4> sampleProperty(const PropertyTrack &t, float time) {
+    if (t.values.empty()) return {0, 0, 0, 0};
+    if (t.values.size() == 1 || time <= t.times.front()) return t.values.front();
+    if (time >= t.times.back()) return t.values.back();
+    size_t i = size_t(std::upper_bound(t.times.begin(), t.times.end(), time) - t.times.begin()) - 1;
+    if (t.stepped) return t.values[i];
+    float u = (time - t.times[i]) / (t.times[i + 1] - t.times[i]);
+    const auto &a = t.values[i], &b = t.values[i + 1];
+    if (t.rotation) {
+        Quat qa{a[0], a[1], a[2], a[3]}, qb{b[0], b[1], b[2], b[3]};
+        Quat q = slerp(qa, qb, u);
+        return {q.x, q.y, q.z, q.w};
+    }
+    return {a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u};
 }
 
 }  // namespace nsc
