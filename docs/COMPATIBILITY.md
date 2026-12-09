@@ -1,0 +1,79 @@
+# Laporan Kompatibilitas — NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS (PC) → Android ARM64
+
+Target: Xiaomi Pad 6 (pipa) · Snapdragon 870 · Adreno 650 · RAM 8 GB · penyimpanan 256 GB
+Tanggal audit: Desember 2026 · Status ringkas: **game belum dapat dijalankan di Android. Launcher, auditor ARM64, dan alat pendukung sudah dibangun.**
+
+## 1. Kesimpulan
+
+| Pertanyaan | Jawaban |
+|---|---|
+| Apakah EXE bisa langsung dikonversi menjadi APK? | **Tidak.** `NSUNSC.exe` berisi instruksi x86-64 untuk Windows, memanggil Direct3D 11/12, DXGI, XInput, DirectSound/XAudio, dan Steamworks. |
+| Ada source port / dekompilasi / rekompilasi publik? | **Tidak ditemukan.** Yang ada hanyalah alat modding Windows (lihat §4). |
+| Apakah rekompilasi statis layak *sekarang*? | **Belum.** Tidak ada rekompiler statis x86-64 PE → ARM64 yang matang; selain itu seluruh lapisan Win32 + Direct3D harus diganti dengan implementasi native, dan pembungkus DRM Steam (bila ada, terdeteksi lewat section `.bind`) tidak akan dibuka oleh proyek ini. |
+| Jalur eksekusi ARM64 melalui komponen game nyata yang sudah terbukti | **Data game** (arsip CPK, CRILAYLA, XFBIN/NUCC) dibaca oleh kode C++ native ARM64 di `libnscore.so`. **Kode game belum** — tidak ada satu fungsi pun dari NSUNSC.exe yang berjalan di ARM64. |
+| Apakah game dinyatakan siap? | **Tidak.** Launcher mewajibkan modul `libnsc_game.so` (ARM64) yang cocok dengan hash EXE; modul itu belum ada, jadi status selalu *BELUM SIAP*. |
+
+## 2. Audit file game
+
+Audit dijalankan **di perangkat** oleh launcher (Folder Game → Scan) karena file game ada di tablet pengguna, bukan di repositori. Data yang dikumpulkan per scan (`reports/scan_latest.json`):
+
+| Komponen | Yang diperiksa | Cara |
+|---|---|---|
+| Executable | arsitektur (`Machine`), PE32/PE32+, subsystem, versi (VS_VERSIONINFO + StringFileInfo), section + entropi, impor DLL (+delay-load), TLS callback, Authenticode, SHA-256 | `nscore/pe.cpp` (native ARM64) |
+| Engine/middleware | penanda string: CRI ADX2/Sofdec/File System, CRIWARE, NUCC/xfbin, nus3bank, Havok, Bink, Wwise, FMOD, PhysX, DXBC, `vs_5_0/ps_5_0/cs_5_0`, D3D11/12, XInput, XAudio2, Media Foundation, SteamAPI | `scanMarkers` (512 MiB pertama) |
+| API grafis | impor `d3d11.dll`, `d3d12.dll`, `dxgi.dll`, `d3dcompiler_47.dll` | impor PE |
+| Shader | DXBC / string shader model | penanda string; shader D3D tidak dapat dipakai langsung di Vulkan |
+| Audio | `nus3bank`, BNSF, ACB/AWB, HCA/ADX | magic per entri CPK |
+| Video | USM (CRID) | magic per entri CPK |
+| Threading | impor kernel32 (thread/sync) tercatat di daftar impor | impor PE |
+| Format aset | `data_win32/*.cpk` → entri `.xfbin` (NUCC, CyberConnect2), terkompresi CRILAYLA | `nscore/cpk.cpp`, `assets.cpp` |
+| Layanan platform | Steamworks (`steam_api64.dll`), jaringan Winsock/WinHTTP | impor PE + file DLL |
+| File yang kurang | `NSUNSC.exe`, `data_win32/`, `steam_api64.dll` | daftar inti; daftar referensi resmi lengkap belum tersedia |
+
+Fakta dari sumber publik:
+- Steam App ID **1020790**; DirectX 11 (DirectX 12 opsional, perlu Windows 10 1809+ dan VRAM 4 GB); 64-bit wajib.
+- Executable **`NSUNSC.exe`**, data di **`data_win32`** berupa arsip **CPK**; aset karakter berformat **XFBIN**; audio **nus3bank/BNSF** (berdasarkan kode NSC-ModManager).
+- Save PC (Steam): `<Steam>\userdata\<id>\1020790\remote\`.
+- Komunitas modding memakai **ModdingAPI** yang disuntikkan lewat proxy `d3dcompiler_47.dll` → kode Windows, tidak dapat berjalan di Android.
+
+## 3. Hambatan spesifik (per komponen)
+
+1. **CPU** — `NSUNSC.exe` adalah x86-64. Larangan proyek (tanpa emulator, interpreter, JIT, Box64/FEX/Wine/Winlator/QEMU/VM/streaming) menyisakan satu jalur: rekompilasi statis sebelum runtime. Belum ada alat yang matang untuk PE x86-64 sebesar ini (C++ dengan vtable, indirect call/jump table, SEH/unwind `.pdata`, kode SIMD SSE/AVX).
+2. **DRM** — bila section `.bind` terdeteksi, kode asli terenkripsi oleh stub Steam sampai dijalankan di Windows. Proyek ini **tidak** membuka/menghapus DRM, jadi disassembly statis atas kode terenkripsi tidak mungkin.
+3. **Grafis** — Direct3D 11/12 + shader DXBC/HLSL harus diganti renderer Vulkan native (termasuk translasi shader offline ke SPIR-V). Adreno 650 dengan driver Qualcomm **tidak mendukung tekstur BC** secara native (diperiksa oleh uji driver); Turnip mendukung BC. Ini memengaruhi pemilihan driver.
+4. **Audio/video** — middleware CRI (ADX2/Sofdec) dan nus3bank tertaut statis di EXE; butuh implementasi native ARM64.
+5. **Platform** — Steamworks (lisensi, cloud save, online), Win32 (file, thread, jendela, input XInput) harus diganti lapisan Android.
+6. **Timing** — belum terbukti apakah simulasi/animasi/timer terikat frame; FPS > 60 dan 16:10 tetap dikunci.
+
+## 4. Proyek terkait yang diperiksa
+
+| Proyek | Isi | Lisensi | Relevansi |
+|---|---|---|---|
+| TheLeonX/NSC-ModManager | Mod manager C#/WPF (Windows) | tidak ada berkas LICENSE di repo | Dipakai sebagai referensi format `.nsc` (ZIP + `mod_config.ini`), nama exe `NSUNSC.exe`, folder `data_win32`; tidak ada kode yang disalin |
+| TheLeonX/NSC-Toolbox | Editor param `.xfbin` (Windows) | — | Referensi nama file param |
+| ModdingAPI (ZealotTormunds dkk.) | DLL hook Windows | — | Tidak dapat dipakai di Android ARM64 |
+| bylaws/libadrenotools | Muat driver Vulkan kustom tanpa root | BSD-2-Clause | **Dipakai** (submodule) |
+| Mesa Turnip | Driver Vulkan open-source Adreno | MIT | Diimpor pengguna sebagai paket |
+| Youjose/PyCriCodecs | Codec CRI | lihat repo | Hanya dibaca sebagai rujukan format, tidak dibangun/disalin |
+
+Tidak ditemukan proyek dekompilasi, source port, atau rekompilasi untuk STORM CONNECTIONS maupun seri STORM lain.
+
+## 5. Apa yang sudah berjalan di ARM64 (dapat diverifikasi)
+
+| Komponen | Bukti |
+|---|---|
+| `libnscore.so` (arm64-v8a) | `abiInfo()` melapor `aarch64:true`; tercantum di laporan scan (`nativeAbi`) |
+| Parser @UTF/CPK/CRILAYLA/XFBIN | Uji host (ASan/UBSan) di CI terhadap fixture independen (`tests/host`) — termasuk tabel ter-mask dan CRILAYLA dengan back-reference |
+| Pembacaan arsip CPK asli | Dilakukan saat scan di Pad 6 (TOC setiap `.cpk`, sampel entri per ekstensi, magic diverifikasi) |
+| Probe Vulkan | Diuji di host (lavapipe) — fill/copy/clear dengan verifikasi data; di Pad 6 dijalankan di proses `:gpuprobe` |
+
+## 6. Yang belum diuji di Pad 6
+
+Pengembang tidak memiliki akses fisik ke perangkat. Semua angka perangkat harus berasal dari **Diagnostik → Ekspor paket diagnostik** di Pad 6. Pengujian gameplay (menu, pemilihan karakter, pertandingan, audio, save/load dalam game, mods dalam game, background/resume, pertandingan berulang) **diblokir** sampai modul ARM64 tersedia — lihat `docs/TESTING.md`.
+
+## 7. Jalan ke depan yang realistis
+
+1. Kumpulkan laporan scan dari Pad 6 (hash EXE, section, impor, penanda) → isi tabel `KnownBuilds`.
+2. Tentukan apakah EXE dibungkus DRM (section `.bind`). Bila ya, rekompilasi statis tidak dapat dilakukan proyek ini.
+3. Alternatif sah tanpa membuka DRM: **reimplementasi engine native** (seperti pendekatan proyek NStorm 2) yang hanya membaca aset asli (CPK/XFBIN/nus3bank) — skala pekerjaan sangat besar (renderer, animasi, logika pertarungan 130+ karakter).
+4. Bila suatu saat ada modul ARM64 yang sah: modul harus mengikuti kontrak `docs/ARM64_MODULE_CONTRACT.md`; launcher memvalidasi ABI, ekspor, dan hash EXE sebelum menyatakan siap.

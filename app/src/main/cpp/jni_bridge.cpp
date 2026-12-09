@@ -105,7 +105,7 @@ JNIEXPORT jstring JNICALL NC(inspectXfbin)(JNIEnv *env, jclass, jint fd) {
 
 JNIEXPORT jstring JNICALL NC(identifyMagic)(JNIEnv *env, jclass, jbyteArray bytes) {
     jsize n = env->GetArrayLength(bytes);
-    std::vector<uint8_t> b(size_t(n));
+    std::vector<uint8_t> b(static_cast<size_t>(n));
     env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte *>(b.data()));
     return js(env, identifyMagic(b.data(), b.size()));
 }

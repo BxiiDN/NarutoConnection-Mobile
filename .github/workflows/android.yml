@@ -51,7 +51,7 @@ jobs:
       - name: Build release APK (1 native job first, as on the 8 GB laptop)
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace assembleRelease \
+          gradle --no-daemon --stacktrace --continue assembleRelease \
             -Pnsc.versionCode=${{ github.run_number }} \
             -Pnsc.versionName=0.1.${{ github.run_number }}-audit \
             -Pnsc.ndkJobs=1 2>&1 | tee ci-out/build.log
