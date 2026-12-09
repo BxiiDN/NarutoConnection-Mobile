@@ -63,9 +63,10 @@ Tidak ditemukan proyek dekompilasi, source port, atau rekompilasi untuk STORM CO
 | Komponen | Bukti |
 |---|---|
 | `libnscore.so` (arm64-v8a) | `abiInfo()` melapor `aarch64:true`; tercantum di laporan scan (`nativeAbi`) |
-| Parser @UTF/CPK/CRILAYLA/XFBIN | Uji host (ASan/UBSan) di CI terhadap fixture independen (`tests/host`) — termasuk tabel ter-mask dan CRILAYLA dengan back-reference |
+| Parser @UTF/CPK/CRILAYLA/XFBIN | Uji (ASan/UBSan) di CI terhadap fixture independen (`tests/host`) — termasuk tabel ter-mask dan CRILAYLA dengan back-reference — dijalankan di x86-64 **dan di CPU aarch64 sungguhan** (job `native-arm64`) |
 | Pembacaan arsip CPK asli | Dilakukan saat scan di Pad 6 (TOC setiap `.cpk`, sampel entri per ekstensi, magic diverifikasi) |
-| Probe Vulkan | Diuji di host (lavapipe) — fill/copy/clear dengan verifikasi data; di Pad 6 dijalankan di proses `:gpuprobe` |
+| Probe Vulkan | Diuji di aarch64 + Mesa lavapipe di CI (fill/copy/clear, data terverifikasi, ~13 GB/s copy sintetis); di Pad 6 dijalankan di proses `:gpuprobe` |
+| Simbol JNI & libadrenotools di APK | Diperiksa dari APK rilis: 8 fungsi `NativeCore`, 2 fungsi `VkProbe`, `adrenotools_open_libvulkan` tertaut, hook `libmain_hook.so` dkk. ikut terpaket |
 
 ## 6. Yang belum diuji di Pad 6
 

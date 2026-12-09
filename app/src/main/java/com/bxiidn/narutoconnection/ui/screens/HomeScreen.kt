@@ -36,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -73,6 +76,8 @@ fun HomeScreen(state: AppState) {
     val pads by state.services.input.pads.collectAsState()
     var blockDialog by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     val t = rememberInfiniteTransition(label = "home")
+    val mainFocus = remember { FocusRequester() }
+    LaunchedEffect(pads.isNotEmpty()) { if (pads.isNotEmpty()) runCatching { mainFocus.requestFocus() } }
     val glow by t.animateFloat(0.97f, 1.03f, infiniteRepeatable(tween(2200), RepeatMode.Reverse), label = "glow")
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -95,7 +100,7 @@ fun HomeScreen(state: AppState) {
                 NscButton("MAIN", {
                     val b = startBlockers(state)
                     blockDialog = "Belum dapat memulai game" to b
-                }, primary = true, height = 60.dp, modifier = Modifier.width(220.dp))
+                }, primary = true, height = 60.dp, modifier = Modifier.focusRequester(mainFocus).width(220.dp))
                 NscButton("LANJUTKAN", {
                     val b = startBlockers(state).toMutableList()
                     b.add(0, "Profil save aktif: ${prefs.activeSaveProfile}")

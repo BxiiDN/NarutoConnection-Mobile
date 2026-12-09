@@ -22,4 +22,5 @@ Uji sintetis dan bukti gameplay dicatat terpisah.
 ## Uji yang dijalankan di CI (setiap push)
 
 - `tests/host`: parser @UTF/CPK (biasa & ter-mask), CRILAYLA (literal + back-reference), XFBIN, auditor PE (dengan PE Windows nyata bila tersedia), auditor ELF, input acak negatif — semuanya dengan AddressSanitizer + UBSan.
+- Job `native-arm64` di runner **aarch64** (ubuntu-24.04-arm): uji parser yang sama berjalan di CPU ARM64 sungguhan, ditambah probe Vulkan terhadap Mesa lavapipe (sintetis). Log: branch `ci-logs-arm64`.
 - Build APK arm64-v8a (NDK r27c, 1 job native) dengan pencatatan RAM puncak dan sisa disk (`ci-logs/resource-summary.txt`).

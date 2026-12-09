@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val consumed = services.input.onKey(event)
-        if (services.input.captureFor != null) return true
+        if (services.input.captureFor != null && services.input.isPadEvent(event)) return true
         if (captureGamepad && consumed) return true
         return super.dispatchKeyEvent(event)
     }

@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -100,6 +101,8 @@ private fun LayoutEditor(state: AppState) {
     var menu by remember { mutableStateOf(false) }
     var pressedText by remember { mutableStateOf("") }
     val ctx = LocalContext.current
+    val snap by state.services.input.state.collectAsState()
+    val hideForPad = !edit && prefs.autoSwitchOverlay && snap.source == InputSource.GAMEPAD
 
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) runCatching {
@@ -130,7 +133,10 @@ private fun LayoutEditor(state: AppState) {
             ) {
                 val warnings = layoutWarnings(layout, maxWidth.value, maxHeight.value)
                 Text("Pratinjau 16:10 (arena)", color = Nsc.TextDim, modifier = Modifier.align(Alignment.Center))
+                if (hideForPad) Text("Gamepad aktif — overlay disembunyikan. Sentuh layar untuk menampilkan.", color = Nsc.Chakra,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
                 TouchOverlay(
+                    modifier = Modifier.alpha(if (hideForPad) 0f else 1f),
                     layout = layout, editMode = edit, selectedId = selected,
                     onSelect = { selected = it },
                     onMove = { id, x, y -> layout.elements.firstOrNull { it.id == id }?.let { update(it.copy(x = x, y = y)) } },
@@ -289,8 +295,9 @@ private fun GamepadPanel(state: AppState) {
                                 Text("Bawaan Xbox: ${a.xbox} • Keyboard PC: ${a.keyboard}" + if (!a.verified) " • belum terverifikasi" else "", color = Nsc.TextDim, style = MaterialTheme.typography.labelMedium)
                             }
                             Text(code?.let { KeyEvent.keyCodeToString(it).removePrefix("KEYCODE_") } ?: "—", color = Nsc.Chakra, modifier = Modifier.padding(horizontal = 8.dp))
-                            NscButton(if (capturing == a) "Tekan tombol…" else "Ubah", {
-                                capturing = a; input.captureFor = a
+                            NscButton(if (capturing == a) "Tekan tombol… (batal)" else "Ubah", {
+                                if (capturing == a) { capturing = null; input.captureFor = null }
+                                else { capturing = a; input.captureFor = a }
                             }, height = 40.dp)
                         }
                     }
