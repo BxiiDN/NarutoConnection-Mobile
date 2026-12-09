@@ -61,6 +61,10 @@ int main(int argc, char **argv) {
     uint8_t *img = mmap((void *)base, sizeimg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
     if (img != (void *)base) { perror("mmap image"); return 2; }
     const uint8_t *sh = oh + opt;
+    /* Windows maps the PE headers (SizeOfHeaders) read-only at ImageBase; the CRT reads them in
+       __scrt_is_nonwritable_in_current_image before calling the TLS init callback (DLL_THREAD_ATTACH). */
+    uint32_t soh = le32(oh + 60);
+    memcpy(img, FB, soh);
     for (int i = 0; i < ns; i++, sh += 40) { uint32_t vsz = le32(sh + 8), rva = le32(sh + 12), rsz = le32(sh + 16), rp = le32(sh + 20); memcpy(img + rva, FB + rp, rsz < vsz ? rsz : vsz); }
     if (mmap((void *)G_TEB, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void *)G_TEB ||
         mmap((void *)G_STACK_LO, G_STACK_HI - G_STACK_LO, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void *)G_STACK_LO) { perror("mmap teb/stack"); return 2; }
@@ -80,6 +84,7 @@ int main(int argc, char **argv) {
     }
     sh = oh + opt;
     for (int i = 0; i < ns; i++, sh += 40) if (le32(sh + 36) & 0x20000000u) mprotect(img + le32(sh + 12), (le32(sh + 8) + 4095) & ~4095u, PROT_READ | PROT_EXEC);
+    mprotect(img, (soh + 4095) & ~4095u, PROT_READ);
     teb_setup(&S);
     if (syscall(SYS_arch_prctl, ARCH_SET_GS, G_TEB)) { perror("arch_prctl"); return 2; }
     if (start) {

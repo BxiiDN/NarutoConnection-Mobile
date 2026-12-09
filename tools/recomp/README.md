@@ -261,11 +261,11 @@ dipetakan read-only di ImageBase; target `lea` setelah `int3`, atau setelah `ret
 |---|---|
 | Lifting | 33.582 fungsi, 762.326 instruksi, puncak RAM 328 MB, 82 s (WSL 5 GB) |
 | Rekompilasi (host x86-64) | **exit 0, mencapai WinMain** setelah 21.705 initializer `__xc` |
-| Kesetaraan state | 541/542 halaman berubah identik dengan referensi x86 asli; **1 halaman berbeda**: `0x400005000` (blok TLS +0x3000). Belum dianalisis per byte |
+| Kesetaraan state | **IDENTIK**: 542/542 halaman berubah sama dengan referensi x86 (DIGEST `0d368754…`). Perbedaan terakhir (bendera `thread_local` di TLS +0x342C) berasal dari referensi yang tidak memetakan header PE, sehingga CRT melewatkan callback TLS `DLL_THREAD_ATTACH`; Windows selalu memetakan header, jadi referensi yang diperbaiki |
 | Fungsi gagal di-lift | 236 (naik dari 19 karena aturan `lea` membuka kode baru); trap bila tereksekusi, tidak ada yang dipalsukan |
 | ARM64 (Pad 6) | belum dijalankan: perangkat tidak terhubung |
 
-Status tetap **BERBEDA** sampai halaman TLS itu sama. WinMain sendiri tetap berhenti di gerbang Steam (docs/STEAMWORKS.md).
+WinMain sendiri tetap berhenti di gerbang Steam (docs/STEAMWORKS.md).
 
 ## Peta hambatan menuju inisialisasi game (bukti kode)
 

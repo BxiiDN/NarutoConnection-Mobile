@@ -1,6 +1,7 @@
 /* Wrapper impor untuk kode hasil rekompilasi: argumen menurut ABI Windows x64 dari cpu_t. */
 #include "recomp_rt.h"
 #include "w32.h"
+#include <stdio.h>
 #include <stdlib.h>
 #define A(n) rt_arg(c, n)
 #define RET(v) (c->r[0] = (uint64_t)(v))
@@ -142,4 +143,10 @@ static void m_stop(const char *why) {
 void w32_rec_init(cpu_t *c, const w32_config_t *cfg) {
     static w32_mem_t m = { m_rd, m_wr, m_commit, m_fatal, m_call, m_stop };
     CC = c; w32_init(&m, cfg);
+}
+
+/* Diagnosis (NSCM_WATCH): which _initterm entry is running when the watched address is written. */
+void rt_watch_note(void) {
+    fprintf(stderr, "  initializer berjalan: 0x%llx (ke-%llu, xc=%d)\n", (unsigned long long)w32_progress.initterm_next,
+            (unsigned long long)w32_progress.initterm_done, w32_progress.in_xc);
 }

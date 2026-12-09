@@ -124,7 +124,25 @@ static slot_t *lookup(uint64_t key) {
 typedef struct { uint64_t key; uint8_t *mem; int writable; } tlb_t;
 static tlb_t g_tlb[256];
 
+/* Diagnosis only: NSCM_WATCH=<hex address> prints the guest call path on the first write to it. */
+void rt_watch_note(void) __attribute__((weak));
+static uint64_t g_watch = ~0ull;
+static int g_watch_init, g_watch_hits;
+static void watch_hit(uint64_t va) {
+    if (g_watch_hits++ >= 20) return;
+    fprintf(stderr, "WATCH: tulis ke 0x%llx (rip blok terakhir: rcx=0x%llx rdx=0x%llx r8=0x%llx)\n", (unsigned long long)va,
+            g_cur ? (unsigned long long)g_cur->r[1] : 0ull, g_cur ? (unsigned long long)g_cur->r[2] : 0ull, g_cur ? (unsigned long long)g_cur->r[8] : 0ull);
+    if (rt_watch_note) rt_watch_note();
+    dump_cs(g_cur);
+}
+
 uint8_t *rt_page(uint64_t va, int write) {
+    if (__builtin_expect(!g_watch_init, 0)) {
+        const char *w = getenv("NSCM_WATCH");
+        if (w) g_watch = strtoull(w, NULL, 16);
+        g_watch_init = 1;
+    }
+    if (__builtin_expect(write && va == g_watch, 0)) watch_hit(va);
     uint64_t key = va / PAGE;
     tlb_t *t = &g_tlb[key & 255];
     if (t->mem && t->key == key && (!write || t->writable)) return t->mem + (va % PAGE);
