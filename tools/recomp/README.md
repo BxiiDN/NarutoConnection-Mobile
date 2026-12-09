@@ -251,6 +251,22 @@ hasil rekompilasi berhenti di titik yang sama, yaitu `SetEvent(NULL)` dari `_Ini
 thread-safe statics (`__xi`) belum dijalankan. Itulah alasan target diganti menjadi startup CRT asli yang
 urutannya benar.
 
+### Pembaruan: seluruh 21.705 initializer sampai WinMain (host, 9 Des 2026)
+
+Perbaikan: TEB `StackBase`/`StackLimit` (`gs:[0x8]`/`gs:[0x10]`, dibaca `__chkstk`) diisi sama di kedua sisi; header PE
+dipetakan read-only di ImageBase; target `lea` setelah `int3`, atau setelah `ret` bila sejajar 16 dan di luar rentang
+`.pdata` fungsi lain, diterima sebagai awal fungsi (3.801 entri); cache objek ikut kunci `recomp_rt.h`.
+
+| | Hasil |
+|---|---|
+| Lifting | 33.582 fungsi, 762.326 instruksi, puncak RAM 328 MB, 82 s (WSL 5 GB) |
+| Rekompilasi (host x86-64) | **exit 0, mencapai WinMain** setelah 21.705 initializer `__xc` |
+| Kesetaraan state | 541/542 halaman berubah identik dengan referensi x86 asli; **1 halaman berbeda**: `0x400005000` (blok TLS +0x3000). Belum dianalisis per byte |
+| Fungsi gagal di-lift | 236 (naik dari 19 karena aturan `lea` membuka kode baru); trap bila tereksekusi, tidak ada yang dipalsukan |
+| ARM64 (Pad 6) | belum dijalankan: perangkat tidak terhubung |
+
+Status tetap **BERBEDA** sampai halaman TLS itu sama. WinMain sendiri tetap berhenti di gerbang Steam (docs/STEAMWORKS.md).
+
 ## Peta hambatan menuju inisialisasi game (bukti kode)
 
 Enam ditambah tujuh fungsi yang lolos **tidak** berarti exe dapat dikonversi. Angka berikut diukur pada exe di atas.
