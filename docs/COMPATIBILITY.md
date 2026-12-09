@@ -13,6 +13,29 @@ Tanggal audit: Desember 2026 · Status ringkas: **game belum dapat dijalankan di
 | Jalur eksekusi ARM64 melalui komponen game nyata yang sudah terbukti | **Data game** (arsip CPK, CRILAYLA, XFBIN/NUCC) dibaca oleh kode C++ native ARM64 di `libnscore.so`. **Kode game belum** — tidak ada satu fungsi pun dari NSUNSC.exe yang berjalan di ARM64. |
 | Apakah game dinyatakan siap? | **Tidak.** Launcher mewajibkan modul `libnsc_game.so` (ARM64) yang cocok dengan hash EXE; modul itu belum ada, jadi status selalu *BELUM SIAP*. |
 
+## 2a. Hasil scan nyata dari Pad 6 (9 Des 2026, launcher 0.1.4)
+
+Perangkat: Xiaomi 23043RP34C (pipa), SM8250, Android 17 (API 37), HyperOS OS4.0.0.37. Kode audit berjalan sebagai **arm64-v8a** (`aarch64: true`).
+
+| Temuan | Nilai |
+|---|---|
+| Isi folder | 1.450 file, 901 folder, 32,4 GB |
+| `NSUNSC.exe` | PE32+ **x86-64**, 38,1 MB, FileVersion 1.0.0.0, link 2026-09-02, SHA-256 `cecf0405…b20d1e` |
+| Section | `.text` 24,3 MB (entropi 6,46 — kode biasa), `.rdata`, `.data`, `.pdata`, `.msvcjmc`, `_RDATA`, `.rsrc`, `.reloc` |
+| Pembungkus DRM | **Tidak ada tanda** (tanpa `.bind`, entropi kode normal) |
+| API | `d3d11.dll` (D3D11CreateDevice), `D3DCOMPILER_47` (D3DCompile/D3DReflect), XInput 9.1.0, DirectInput 8, WinMM; penanda XAudio2 ada di string (dimuat dinamis) |
+| Lain | Steamworks (12 fungsi), Winsock/WinINet + pola libcurl statis, OpenMP (VCOMP140), MSVC runtime 140, 1 TLS callback |
+| Middleware | penanda CRIWARE ×28, CRI File System ×6, NUCC/xfbin ×868, DXBC ×988 |
+| Struktur data | `data/launch`, `data/sim`, `data/disc` (bukan `data_win32`) |
+| Arsip CPK | **13/13 valid, 45.717 entri** dibaca kode ARM64: movie2 (56 USM, 11,2 GB), data1 (8.514), data3 (11.374), data2 (4.110), platform1/2, dataRegion, soundRegion, sound, adx2/adx2Region1/2 (AWB), movie1 |
+| Isi entri | USM (CRID) ✔, AWB (AFS2) ✔; sampel `.xfbin` **tidak bertanda NUCC maupun CRILAYLA** → kemungkinan besar terenkripsi per file (cocok dengan catatan NSC-Toolbox "support for encrypted files in CPK") |
+| File shader lepas | `.cso/.csox/.fxo/.fxx/.ags/.sb/.nvn` masing-masing 45 file |
+| File yang kurang | `steam_api64.dll` (diimpor EXE; folder hanya berisi `steam_api.dll`) |
+
+Arti untuk port:
+- Hambatan DRM **tidak terlihat** pada EXE ini; disassembly statis secara teknis mungkin.
+- Hambatan yang tersisa tetap besar: rekompiler x86-64 PE → ARM64 belum ada dan harus dibuat; Direct3D 11, XInput/DirectInput, XAudio2, Winsock, Steamworks harus diimplementasikan ulang secara native; aset XFBIN terenkripsi sehingga renderer apa pun butuh cara membuka isinya.
+
 ## 2. Audit file game
 
 Audit dijalankan **di perangkat** oleh launcher (Folder Game → Scan) karena file game ada di tablet pengguna, bukan di repositori. Data yang dikumpulkan per scan (`reports/scan_latest.json`):

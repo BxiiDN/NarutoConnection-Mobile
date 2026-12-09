@@ -271,6 +271,21 @@ void addFindings(PeInfo &pe) {
             pe.findings.push_back("Section kode " + s.name + " berentropi sangat tinggi (" + std::to_string(s.entropySample).substr(0, 4) +
                                   "): kemungkinan terenkripsi/terkompresi, tidak dapat didisassembly secara statis apa adanya.");
     }
+    {
+        bool bind = false, packedText = false;
+        for (auto &s : pe.sections) {
+            if (s.name == ".bind") bind = true;
+            if ((s.characteristics & 0x20000000u) && s.entropySample > 7.6) packedText = true;
+        }
+        if (!bind && !packedText)
+            pe.findings.push_back("Tidak ada tanda pembungkus DRM pada executable (tanpa section .bind, entropi section kode normal). "
+                                  "Kode dapat dibaca secara statis apa adanya.");
+        for (auto &s : pe.sections)
+            if (s.name == ".msvcjmc") pe.findings.push_back("Dibangun dengan MSVC (/JMC, section .msvcjmc).");
+    }
+    if (has("vcomp140.dll")) pe.findings.push_back("Memakai OpenMP (vcomp140.dll) untuk multithreading.");
+    if (has("wldap32.dll") && has("normaliz.dll") && has("crypt32.dll"))
+        pe.findings.push_back("Pola impor libcurl tertaut statis (WLDAP32 + Normaliz + CRYPT32) untuk HTTP/online.");
     if (pe.tlsCallbackCount)
         pe.findings.push_back("Ada " + std::to_string(pe.tlsCallbackCount) + " TLS callback (kode yang berjalan sebelum entry point).");
 }

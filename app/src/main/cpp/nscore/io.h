@@ -81,6 +81,8 @@ public:
     Json &dbl(double v);
     Json &boolean(bool b);
     Json &null();
+    // Inserts an already-serialised JSON value.
+    Json &raw(const std::string &json);
     // Convenience: key + value
     Json &kv(const char *k, const std::string &v) { return key(k).str(v); }
     Json &kv(const char *k, const char *v) { return key(k).str(v ? v : ""); }

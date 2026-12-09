@@ -87,9 +87,12 @@ class GameScanner(private val ctx: Context, private val paths: Paths) {
             .mapValues { (_, v) -> JSONObject().put("count", v.size).put("bytes", v.sumOf { it.size }) }
         report.put("extensions", JSONObject(byExt as Map<*, *>))
 
+        // Steam layout seen on a real install (Pad 6 report, Dec 2026): data/launch, data/sim, data/disc.
+        val hasDataLaunch = cpks.any { it.relPath.startsWith("data/launch/", true) }
         val hasDataWin32 = dirs.any { it.equals("data_win32", true) || it.endsWith("/data_win32", true) }
         val moddingApi = dirs.any { it.substringAfterLast('/').equals("moddingapi", true) } ||
             dlls.any { it.name.equals("d3dcompiler_47_o.dll", true) }
+        report.put("hasDataLaunch", hasDataLaunch)
         report.put("hasDataWin32", hasDataWin32)
         report.put("moddingApiDetected", moddingApi)
 
@@ -125,7 +128,7 @@ class GameScanner(private val ctx: Context, private val paths: Paths) {
 
         // ---------------------------------------------------------------- 4. CPK archives
         if (cpks.isEmpty()) blockers.put("Tidak ada arsip .cpk (data game) yang ditemukan.")
-        if (!hasDataWin32) warnings.put("Folder data_win32 tidak ditemukan; struktur folder mungkin tidak sesuai instalasi Steam.")
+        if (!hasDataLaunch) warnings.put("Folder data/launch dengan arsip .cpk tidak ditemukan; struktur folder mungkin tidak sesuai instalasi Steam.")
         val cpkArr = JSONArray()
         var cpkValid = 0
         var cpkEntriesTotal = 0L
@@ -159,9 +162,9 @@ class GameScanner(private val ctx: Context, private val paths: Paths) {
 
         // ---------------------------------------------------------------- 5. asset probe (real game data through ARM64 code)
         val probeArr = JSONArray()
-        cpks.sortedByDescending { it.size }.take(6).forEachIndexed { i, f ->
+        cpks.sortedByDescending { it.size }.forEachIndexed { i, f ->
             coroutineContext.ensureActive()
-            onProgress(ScanProgress("Uji pemuatan aset (sampel per tipe)", i, minOf(6, cpks.size), f.relPath))
+            onProgress(ScanProgress("Uji pemuatan aset (sampel per tipe)", i, cpks.size, f.relPath))
             val p = withFd(f.uri) { fd -> JSONObject(NativeCore.assetProbe(fd, 4, i < 3)) }
             if (p != null) probeArr.put(p.put("path", f.relPath))
         }
@@ -188,7 +191,7 @@ class GameScanner(private val ctx: Context, private val paths: Paths) {
         // ---------------------------------------------------------------- 7. essentials
         val missing = JSONArray()
         if (mainExe == null) missing.put(EXE_NAME)
-        if (!hasDataWin32) missing.put("data_win32/")
+        if (!hasDataLaunch) missing.put("data/launch/*.cpk")
         if (dlls.none { it.name.equals("steam_api64.dll", true) }) missing.put("steam_api64.dll (dipakai executable Steam)")
         report.put("missingEssentials", missing)
         report.put("referenceManifest", "Belum ada daftar referensi lengkap file resmi; yang diperiksa hanya file inti.")
@@ -316,6 +319,10 @@ class GameScanner(private val ctx: Context, private val paths: Paths) {
 
 /** SHA-256 → build label. Only builds verified on a real install are added here. */
 object KnownBuilds {
-    private val table: Map<String, String> = emptyMap()
+    private val table: Map<String, String> = mapOf(
+        // Reported from the owner's Xiaomi Pad 6 scan (Dec 2026): PE32+ x86-64, FileVersion 1.0.0.0,
+        // link timestamp 2026-09-02, no DRM wrapper section.
+        "cecf0405b5ac00b9b9c95e8ff594bde5f8543413b6308f74991c701218b20d1e" to "Steam PC, link 2026-09-02 (dilaporkan dari Pad 6)",
+    )
     fun lookup(sha: String?): String? = sha?.let { table[it.lowercase()] }
 }

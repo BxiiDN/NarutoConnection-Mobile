@@ -159,6 +159,7 @@ Json &Json::dbl(double v) {
 }
 Json &Json::boolean(bool b) { sep(); s_ += b ? "true" : "false"; return *this; }
 Json &Json::null() { sep(); s_ += "null"; return *this; }
+Json &Json::raw(const std::string &json) { sep(); s_ += json; return *this; }
 
 std::string hex32(uint32_t v) {
     char b[16];

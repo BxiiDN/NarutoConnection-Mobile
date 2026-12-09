@@ -127,6 +127,16 @@ def crilayla_encode(payload, ops):
     return b"CRILAYLA" + struct.pack("<II", len(body), len(comp)) + comp + header
 
 
+def prng_bytes(n, seed=0x1234567):
+    """Deterministic high-entropy bytes (stands in for an encrypted entry)."""
+    out = bytearray()
+    x = seed
+    for _ in range(n):
+        x = (x * 6364136223846793005 + 1442695040888963407) & 0xFFFFFFFFFFFFFFFF
+        out.append((x >> 56) & 0xFF)
+    return bytes(out)
+
+
 def nucc_file():
     types = [b"nuccChunkNull", b"nuccChunkPage", b"nuccChunkTexture", b"nuccChunkIndex"]
     tblock = b"".join(t + b"\x00" for t in types)
@@ -159,7 +169,8 @@ def main(out):
     nucc_comp = crilayla_encode(nucc_padded, lit_ops)
 
     files = [("data/chr", "1nrt.xfbin", nucc), ("data/chr", "2sik.xfbin", nucc_comp, len(nucc_padded)),
-             ("sound", "bgm.nus3bank", b"NUS3" + b"\x00" * 60)]
+             ("sound", "bgm.nus3bank", b"NUS3" + b"\x00" * 60),
+             ("data/launch", "enc.xfbin", prng_bytes(4096))]
     for masked in (False, True):
         content = bytearray()
         rows = []

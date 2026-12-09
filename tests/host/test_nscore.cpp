@@ -42,13 +42,13 @@ static void testCpk(const std::string &path, bool expectMasked) {
     CHECK(c.valid);
     CHECK(c.headerMasked == expectMasked);
     CHECK(c.tocMasked == expectMasked);
-    CHECK(c.entries.size() == 3);
-    CHECK(c.files == 3);
+    CHECK(c.entries.size() == 4);
+    CHECK(c.files == 4);
     CHECK(c.align == 0x800);
     CHECK(c.version == 7 && c.revision == 14);
     CHECK(c.tool == "nscore-fixture");
     CHECK(c.outOfRange == 0);
-    if (c.entries.size() == 3) {
+    if (c.entries.size() == 4) {
         CHECK(c.entries[0].path() == "data/chr/1nrt.xfbin");
         CHECK(c.entries[1].compressed());
         CHECK(c.entries[2].name == "bgm.nus3bank");
@@ -64,6 +64,8 @@ static void testCpk(const std::string &path, bool expectMasked) {
     CHECK(probe.find("\"CRILAYLA>XFBIN(NUCC)\":1") != std::string::npos);
     CHECK(probe.find("\"NUS3BANK\":1") != std::string::npos);
     CHECK(probe.find("\"nuccChunkTexture\":2") != std::string::npos);
+    CHECK(probe.find("\"tidak-dikenal-entropi-tinggi\":1") != std::string::npos);
+    CHECK(probe.find("\"unknownSamples\":[{\"path\":\"data/launch/enc.xfbin\"") != std::string::npos);
     std::printf("summary: %s\n", cpkSummaryJson(c, 5).c_str());
     close(fd);
 }

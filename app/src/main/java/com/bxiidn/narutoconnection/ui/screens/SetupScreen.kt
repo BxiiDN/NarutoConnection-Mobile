@@ -143,6 +143,11 @@ fun ReportPanels(r: JSONObject) {
                 val m = per.getJSONObject(ext).optJSONObject("magic")
                 Text("  $ext → " + (m?.keys()?.asSequence()?.joinToString { "$it×${m.optInt(it)}" } ?: "-"), style = MaterialTheme.typography.bodyMedium)
             }
+            val us = a.optJSONArray("unknownSamples")
+            if (us != null) for (k in 0 until us.length()) {
+                val u = us.getJSONObject(k)
+                Text("  ? ${u.optString("path")} — awal: ${u.optString("head16")} • entropi ${"%.2f".format(u.optDouble("entropy4k"))}", style = MaterialTheme.typography.labelMedium, color = Nsc.Warn)
+            }
             val ct = a.optJSONObject("xfbinChunkTypes")
             if (ct != null && ct.length() > 0) Text("  Tipe chunk XFBIN: " + ct.keys().asSequence().joinToString(), style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim)
         }

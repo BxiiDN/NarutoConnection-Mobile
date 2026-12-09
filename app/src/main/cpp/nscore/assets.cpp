@@ -2,6 +2,7 @@
 #include "assets.h"
 
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <map>
 
@@ -42,6 +43,9 @@ std::string assetProbeJson(const Reader &r, unsigned samplePerExt, bool deepXfbi
     struct Stat { uint32_t sampled = 0; std::map<std::string, uint32_t> magic; };
     std::map<std::string, Stat> perExt;
     std::map<std::string, uint32_t> chunkTypes;
+    std::map<std::string, uint32_t> unknownPerExt;
+    Json unk;  // samples of unrecognised entries (first bytes + entropy) for format analysis
+    unk.beginArray();
     uint32_t xfbinTables = 0, readErrors = 0, bytesRead = 0;
     for (auto &e : c.entries) {
         auto dot = e.name.rfind('.');
@@ -54,11 +58,21 @@ std::string assetProbeJson(const Reader &r, unsigned samplePerExt, bool deepXfbi
             continue;
         }
         SubReader sub(r, e.offset, e.fileSize);
-        uint8_t head[16] = {0};
-        size_t hn = size_t(std::min<uint64_t>(16, e.fileSize));
+        uint8_t head[4096] = {0};
+        size_t hn = size_t(std::min<uint64_t>(sizeof(head), e.fileSize));
         if (!sub.read(0, head, hn)) { readErrors++; continue; }
         bytesRead += uint32_t(hn);
         std::string tag = identifyMagic(head, hn);
+        if (tag == "tidak-dikenal") {
+            double h = shannonEntropy(head, hn);
+            tag = h > 7.2 ? "tidak-dikenal-entropi-tinggi" : "tidak-dikenal";
+            if (unknownPerExt[ext]++ < 3) {
+                char hex[64] = {0};
+                for (size_t k = 0; k < 16 && k < hn; ++k) std::snprintf(hex + k * 3, 4, "%02X ", head[k]);
+                unk.beginObject().kv("path", e.path()).kv("head16", hex).kvd("entropy4k", h).kvu("size", e.fileSize)
+                    .kvu("extract", e.extractSize).kvb("compressedFlag", e.compressed()).endObject();
+            }
+        }
         std::vector<uint8_t> inner;
         if (tag == "CRILAYLA" && crilaylaPeekHeader(sub, inner)) {
             tag = "CRILAYLA>" + identifyMagic(inner.data(), inner.size());
@@ -87,6 +101,9 @@ std::string assetProbeJson(const Reader &r, unsigned samplePerExt, bool deepXfbi
         j.endObject().endObject();
     }
     j.endObject();
+    unk.endArray();
+    j.key("unknownSamples");
+    j.raw(unk.out());
     j.key("xfbinChunkTypes").beginObject();
     for (auto &kv : chunkTypes) j.kvu(kv.first.c_str(), kv.second);
     j.endObject().endObject();

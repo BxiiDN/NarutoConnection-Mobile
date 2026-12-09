@@ -47,20 +47,28 @@ fun testStages(state: AppState): List<Stage> {
     val probes = r?.optJSONArray("assetProbe")
     var recognized = 0
     var sampled = 0
+    var xfbinSampled = 0
+    var xfbinOk = 0
     if (probes != null) for (i in 0 until probes.length()) {
         val per = probes.getJSONObject(i).optJSONObject("perExtension") ?: continue
         per.keys().forEach { ext ->
             val m = per.getJSONObject(ext).optJSONObject("magic") ?: return@forEach
-            m.keys().forEach { k -> val n = m.optInt(k); sampled += n; if (!k.contains("tidak-dikenal") && !k.contains("di-luar")) recognized += n }
+            m.keys().forEach { k ->
+                val n = m.optInt(k); sampled += n
+                val ok = !k.contains("tidak-dikenal") && !k.contains("di-luar")
+                if (ok) recognized += n
+                if (ext == ".xfbin") { xfbinSampled += n; if (k.contains("NUCC")) xfbinOk += n }
+            }
         }
     }
-    val assetsOk = (r?.optInt("cpkValid") ?: 0) > 0 && recognized > 0
+    val cpkOk = (r?.optInt("cpkValid") ?: 0) > 0 && recognized > 0
+    val assetsOk = cpkOk && (xfbinSampled == 0 || xfbinOk == xfbinSampled)
     val blocked = "Diblokir: modul game ARM64 belum ada"
     val sys = state.services.drivers.systemLastTest()
     return listOf(
         Stage("1. Pemuatan aset (CPK/XFBIN oleh kode ARM64)", if (assetsOk) Level.OK else Level.WARN,
-            if (assetsOk) "Lulus (uji aset)" else "Belum diuji",
-            if (r == null) "Jalankan scan." else "CPK valid ${r.optInt("cpkValid")}, entri ${r.optLong("cpkEntriesTotal")}, sampel dikenali $recognized/$sampled"),
+            when { r == null -> "Belum diuji"; assetsOk -> "Lulus (uji aset)"; cpkOk -> "Sebagian: TOC CPK terbaca, isi XFBIN belum"; else -> "Gagal" },
+            if (r == null) "Jalankan scan." else "CPK valid ${r.optInt("cpkValid")}, entri ${r.optLong("cpkEntriesTotal")}, sampel dikenali $recognized/$sampled, XFBIN bertanda NUCC $xfbinOk/$xfbinSampled"),
         Stage("2. Eksekusi kode game ARM64", Level.BAD, blocked, r?.optJSONObject("arm64Module")?.optString("reason") ?: "-"),
         Stage("3. Menu utama", Level.BAD, blocked, "Bergantung pada tahap 2."),
         Stage("4. Pemilihan karakter", Level.BAD, blocked, "Bergantung pada tahap 3."),
