@@ -81,7 +81,7 @@ static inline void wr64(cpu_t *c, uint64_t a, uint64_t v) { wr32(c, a, (uint32_t
 /* TEB: hanya field yang dimodelkan yang boleh diakses lewat gs:; selain itu TRAP dengan offsetnya. */
 static inline uint64_t rt_gs(cpu_t *c, uint64_t off) {
     if (!c->gs_base) rt_trapf(c, "akses gs:[0x%llx] tanpa TEB", (unsigned long long)off);
-    if (off != 0x30 && off != 0x58) rt_trapf(c, "akses gs:[0x%llx] (field TEB) belum dimodelkan", (unsigned long long)off);
+    if (off != 0x08 && off != 0x10 && off != 0x30 && off != 0x58) rt_trapf(c, "akses gs:[0x%llx] (field TEB) belum dimodelkan", (unsigned long long)off);
     return c->gs_base + off;
 }
 static inline uint64_t rt_align16(cpu_t *c, uint64_t a, uint64_t va) {

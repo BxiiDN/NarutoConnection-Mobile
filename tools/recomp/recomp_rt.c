@@ -89,7 +89,17 @@ int rt_load_image(const char *path, char *err, size_t errlen) {
         s->rawsize = le32(sh + 16); s->rawptr = le32(sh + 20); s->ch = le32(sh + 36);
         if ((uint64_t)s->rawptr + s->rawsize > g_flen) { snprintf(err, errlen, "section di luar file"); return -1; }
     }
-    g_nsec = nsec;
+    /* Windows also maps the PE headers (SizeOfHeaders) read-only at ImageBase; CRT code reads them
+       (e.g. __ImageBase / IMAGE_DOS_HEADER checks). Same bytes as the file, never writable. */
+    if (nsec + 1 > MAXSEC) { snprintf(err, errlen, "terlalu banyak section"); return -1; }
+    {
+        sec_t *h = &g_sec[nsec];
+        uint32_t soh = le32(oh + 60);
+        if (soh == 0 || soh > g_flen) { snprintf(err, errlen, "SizeOfHeaders tidak valid"); return -1; }
+        memcpy(h->name, "(header)", 9);
+        h->va = g_base; h->vsize = soh; h->rawptr = 0; h->rawsize = soh; h->ch = 0x40000040; /* read, initialised data */
+    }
+    g_nsec = nsec + 1;
     return 0;
 }
 

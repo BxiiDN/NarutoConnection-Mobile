@@ -18,7 +18,8 @@ add_library(nscore SHARED
     engine/asset/vfs.cpp
     engine/asset/xfbin.cpp
     engine/asset/ntp3.cpp
-    engine/asset/nud.cpp)
+    engine/asset/nud.cpp
+    engine/asset/skeleton.cpp)
 target_include_directories(nscore PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(nscore PRIVATE -Wall -Wextra -Wno-missing-field-initializers -O2)
 target_link_libraries(nscore log)

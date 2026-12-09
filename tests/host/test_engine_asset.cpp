@@ -9,6 +9,8 @@
 #include "engine/asset/ntp3.h"
 #include "engine/asset/texdecode.h"
 #include "engine/asset/xfbin.h"
+#include "engine/asset/skeleton.h"
+#include <cmath>
 
 using namespace nsc;
 static int fails = 0;
@@ -111,8 +113,37 @@ static void testXfbin() {
     CHECK(!parseXfbin(f, y, err));                                         // truncated -> rejected
 }
 
+static void testSkeleton() {
+    // Coord bytes: pos (1,2,3), rot (0,0,90 deg), scale (1,1,1), big-endian floats.
+    std::vector<uint8_t> c;
+    for (float f : {1.f, 2.f, 3.f, 0.f, 0.f, 90.f, 1.f, 1.f, 1.f, 1.f}) { uint32_t u; memcpy(&u, &f, 4); put32(c, u); }
+    c.push_back(0); c.push_back(0);
+    Bone b; std::string err;
+    CHECK(parseCoord(c.data(), uint32_t(c.size()), b, err));
+    CHECK(b.pos[1] == 2.f && b.rotDeg[2] == 90.f && b.scale[0] == 1.f);
+    // Chain: root at (1,2,3) rotated 90 deg about Z; child translated (1,0,0) in root space.
+    Skeleton sk;
+    sk.bones.push_back(b);
+    Bone ch; ch.parent = 0; ch.pos[0] = 1; sk.bones.push_back(ch);
+    auto w = sk.world(EulerOrder::XYZ);
+    float o[3], zero[3] = {0, 0, 0}, ux[3] = {1, 0, 0};
+    transformPoint(w[1], zero, o);           // child origin: root + Rz(90)*(1,0,0) = (1,3,3)
+    CHECK(std::fabs(o[0] - 1) < 1e-5f && std::fabs(o[1] - 3) < 1e-5f && std::fabs(o[2] - 3) < 1e-5f);
+    transformPoint(w[0], ux, o);             // root maps x axis to y
+    CHECK(std::fabs(o[0] - 1) < 1e-5f && std::fabs(o[1] - 3) < 1e-5f);
+    // Rotation order matters for two non-zero angles.
+    Skeleton s2; Bone r; r.rotDeg[0] = 90; r.rotDeg[2] = 90; s2.bones.push_back(r);
+    float a[3], d[3], v[3] = {0, 1, 0};
+    transformPoint(s2.world(EulerOrder::XYZ)[0], v, a);
+    transformPoint(s2.world(EulerOrder::ZYX)[0], v, d);
+    CHECK(std::fabs(a[0] - d[0]) + std::fabs(a[1] - d[1]) + std::fabs(a[2] - d[2]) > 0.5f);
+    // NaN in a coord is rejected.
+    std::vector<uint8_t> bad = c; bad[0] = 0x7F; bad[1] = 0xC0; bad[2] = 0; bad[3] = 0;
+    Bone bb; CHECK(!parseCoord(bad.data(), uint32_t(bad.size()), bb, err));
+}
+
 int main() {
-    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin();
+    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton();
     printf("engine asset tests: %s (%d gagal)\n", fails ? "GAGAL" : "LULUS", fails);
     return fails ? 1 : 0;
 }

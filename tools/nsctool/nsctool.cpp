@@ -21,6 +21,8 @@
 #include "engine/asset/xfbin.h"
 #include "engine/asset/ntp3.h"
 #include "engine/asset/nud.h"
+#include "engine/asset/skeleton.h"
+#include <cmath>
 #include "nscore/assets.h"
 
 using namespace nsc;
@@ -178,6 +180,81 @@ int main(int argc, char **argv) {
         printf("poligon %llu, verteks %llu, segitiga %llu, verteks di luar bola batas %llu\n", (unsigned long long)st.polys,
                (unsigned long long)st.verts, (unsigned long long)st.tris, (unsigned long long)st.outsideSphere);
         for (auto &w : why) printf("  gagal: %-60s %zu\n", w.first.c_str(), w.second);
+        return 0;
+    }
+    if (cmd == "texfmt" && argc > 3) {
+        // For one raw NUT format id: histogram of mip0 bytes per texel (identifies unknown formats by size).
+        Vfs v; if (!mountAll(root, v)) return 1;
+        int want = atoi(argv[3]); size_t files = 0;
+        std::map<std::string, size_t> bpp; std::map<std::string, size_t> dims;
+        for (auto &p : v.list(".xfbin")) {
+            if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
+            std::vector<uint8_t> out; std::string err; Xfbin x;
+            if (!v.read(p, out, err) || !parseXfbin(out, x, err)) continue;
+            for (auto *c : x.ofType("nuccChunkTexture")) {
+                std::vector<NutTexture> ts;
+                if (!parseTextureChunk(out.data(), out.size(), c->dataOffset, c->dataSize, ts, err)) continue;
+                for (auto &t : ts) if (t.rawFormat == want) {
+                    char b[64]; snprintf(b, sizeof b, "%.3f", double(t.mipSizes[0]) / (double(t.width) * t.height)); bpp[b]++;
+                    snprintf(b, sizeof b, "%ux%u mips=%zu cube=%d", t.width, t.height, t.mipSizes.size(), t.cubemap); dims[b]++;
+                    if (files++ < 3) fprintf(stderr, "contoh: %s\n", p.c_str());
+                }
+            }
+        }
+        printf("format %d: %zu tekstur\n  byte/texel mip0:\n", want, files);
+        for (auto &b : bpp) printf("    %s  %zu\n", b.first.c_str(), b.second);
+        printf("  dimensi teratas:\n"); size_t k = 0;
+        for (auto &d : dims) if (k++ < 12) printf("    %s  %zu\n", d.first.c_str(), d.second);
+        return 0;
+    }
+    if (cmd == "skeleton") {
+        // Numeric skeleton validation: single-bind mesh vertices outside the declared bounding sphere,
+        // raw vs transformed by the bound bone's world matrix, for each Euler order. No rendering.
+        Vfs v; if (!mountAll(root, v)) return 1;
+        size_t max = argc > 4 ? strtoul(argv[4], nullptr, 0) : ~size_t(0), files = 0, clumps = 0, bones = 0, clumpFail = 0;
+        uint64_t verts = 0, rawOut = 0, outBy[6] = {0}, badBind = 0, skinned = 0, skinnedOut = 0;
+        std::map<std::string, size_t> why;
+        for (auto &p : v.list(argc > 3 ? argv[3] : "bod1.xfbin")) {
+            if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
+            if (files++ >= max) break;
+            std::vector<uint8_t> out; std::string err; Xfbin x;
+            if (!v.read(p, out, err) || !parseXfbin(out, x, err)) continue;
+            for (auto *cl : x.ofType("nuccChunkClump")) {
+                Skeleton sk;
+                if (!parseClump(x, out, *cl, sk, err)) { ++clumpFail; why[err]++; continue; }
+                ++clumps; bones += sk.bones.size();
+                std::vector<std::array<float, 16>> W[6];
+                for (int o = 0; o < 6; ++o) W[o] = sk.world(EulerOrder(o));
+                for (auto *mc : x.ofType("nuccChunkModel")) {
+                    if (mc->page != cl->page) continue;  // models of this clump live in the same page
+                    const uint8_t *d = out.data() + mc->dataOffset, *nd = nullptr;
+                    for (uint32_t i = 0; i + 4 <= mc->dataSize && i < 0x200; ++i) if (!memcmp(d + i, "NDP3", 4)) { nd = d + i; break; }
+                    NudMesh m;
+                    if (!nd || !parseNud(nd, mc->dataSize - uint64_t(nd - d), m, err)) continue;
+                    auto outside = [&](const float q[3]) {
+                        float dx = q[0] - m.sphere[0], dy = q[1] - m.sphere[1], dz = q[2] - m.sphere[2];
+                        return std::sqrt(dx * dx + dy * dy + dz * dz) > m.sphere[3] * 1.01f + 0.01f;
+                    };
+                    for (size_t ps = 0; ps < m.polysets.size(); ++ps) {
+                        int bind = m.singleBind[ps];
+                        for (auto &P : m.polysets[ps]) {
+                            if (P.boneType) { for (auto &V : P.vertices) { ++skinned; skinnedOut += outside(V.pos); } continue; }
+                            if (bind < 0) continue;
+                            if (size_t(bind) >= sk.bones.size()) { badBind += P.vertices.size(); continue; }
+                            for (auto &V : P.vertices) {
+                                ++verts; rawOut += outside(V.pos);
+                                for (int o = 0; o < 6; ++o) { float q[3]; transformPoint(W[o][size_t(bind)], V.pos, q); outBy[o] += outside(q); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        printf("file %zu, clump %zu (gagal %zu), tulang %zu\n", files, clumps, clumpFail, bones);
+        printf("verteks single-bind %llu: di luar bola mentah %llu (%.2f%%)\n", (unsigned long long)verts, (unsigned long long)rawOut, verts ? 100.0 * rawOut / verts : 0.0);
+        for (int o = 0; o < 6; ++o) printf("  setelah transform %s: %llu (%.2f%%)\n", eulerName(EulerOrder(o)), (unsigned long long)outBy[o], verts ? 100.0 * outBy[o] / verts : 0.0);
+        printf("verteks skinned %llu: di luar bola %llu; bind di luar rentang tulang %llu\n", (unsigned long long)skinned, (unsigned long long)skinnedOut, (unsigned long long)badBind);
+        for (auto &w : why) printf("  gagal clump: %s %zu\n", w.first.c_str(), w.second);
         return 0;
     }
     fprintf(stderr, "perintah tidak dikenal\n");

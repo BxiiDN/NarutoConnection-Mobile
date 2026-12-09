@@ -123,6 +123,7 @@ class Image:
         # directly after MSVC int3 inter-function padding are accepted as function starts; any other LEA
         # target (jump-table bases, data in .text, mid-function labels) is ignored. See README "M1".
         self.lea_entries = set()
+        pd_starts = [b for b, _ in self.pdata]
         for x in self.pe.sections:
             if not x.Characteristics & 0x20000000:
                 continue
@@ -132,8 +133,16 @@ class Image:
                 if d[i] in (0x48, 0x4C) and d[i + 1] == 0x8D and (d[i + 2] & 0xC7) == 0x05:
                     tgt = sva + i + 7 + struct.unpack_from('<i', d, i + 3)[0]
                     o = tgt - sva
-                    if 1 <= o < len(d) and d[o - 1] == 0xCC and tgt not in self.func_starts:
+                    if not (1 <= o < len(d)) or tgt in self.func_starts:
+                        continue
+                    if d[o - 1] == 0xCC:
                         self.lea_entries.add(tgt)
+                    elif d[o - 1] == 0xC3 and tgt % 16 == 0:
+                        # Packed leaf functions (no int3 padding): accept only if the address is not inside
+                        # another function's .pdata range, i.e. it cannot be a label in the middle of a function.
+                        k = bisect.bisect_right(pd_starts, tgt) - 1
+                        if k < 0 or not (self.pdata[k][0] < tgt < self.pdata[k][1]):
+                            self.lea_entries.add(tgt)
         self.addr_taken |= self.lea_entries
         self.pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_EXPORT']])
         if hasattr(self.pe, 'DIRECTORY_ENTRY_EXPORT'):

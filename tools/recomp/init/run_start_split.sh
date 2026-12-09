@@ -27,11 +27,12 @@ if [[ ! -s "$OUT/ref.txt" || "${REF_AGAIN:-0}" == 1 ]]; then
   echo "referensi x86 asli: exit $?"; grep -v "^\[game" "$OUT/ref.err" | tail -3
 fi
 compile_part() {  # $1 = part .c ; cache by content hash (plus header hash)
-  local c="$1" h; h=$( (sha1sum < "$c"; sha1sum < "$OUT/start_recomp.c.h") | sha1sum | cut -c1-40)
+  local c="$1" h; h=$( (sha1sum < "$c"; sha1sum < "$OUT/start_recomp.c.h"; sha1sum < "$RT_H") | sha1sum | cut -c1-40)
   local o="$OUT/objcache/$h.o"
   [[ -s "$o" ]] || cc "${CF[@]}" -O0 -c -o "$o.tmp" "$c" && mv -f "$o.tmp" "$o" 2>/dev/null
   echo "$o"
 }
+export RT_H="$P/recomp_rt.h"
 export -f compile_part; export OUT; export CF_STR="${CF[*]}"
 rc=1
 for it in $(seq 1 "${MAX_ITER:-400}"); do

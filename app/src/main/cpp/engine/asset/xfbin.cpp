@@ -12,6 +12,17 @@ std::vector<const XfbinChunk *> Xfbin::ofType(const std::string &t) const {
     return v;
 }
 
+const XfbinChunk *Xfbin::chunkFor(const Map *m, const XfbinChunk &from) const {
+    if (!m) return nullptr;
+    const XfbinChunk *any = nullptr;
+    for (auto &c : chunks) {
+        if (c.typeIndex != m->type || c.nameIndex != m->name || c.pathIndex != m->path) continue;
+        if (c.page == from.page) return &c;
+        if (!any) any = &c;
+    }
+    return any;
+}
+
 static bool strtab(const uint8_t *p, size_t size, uint32_t count, std::vector<std::string> &out) {
     size_t o = 0;
     for (uint32_t i = 0; i < count; ++i) {
@@ -74,7 +85,7 @@ bool parseXfbin(const std::vector<uint8_t> &b, Xfbin &x, std::string &err) {
         } else if (t != "nuccChunkNull" && t != "nuccChunkIndex") {
             XfbinChunk c;
             c.typeIndex = m.type; c.pathIndex = m.path; c.nameIndex = m.name;
-            c.version = ver; c.dataOffset = data; c.dataSize = size; c.page = page; c.mapIndex = x.mapIndices[gi];
+            c.version = ver; c.dataOffset = data; c.dataSize = size; c.page = page; c.mapIndex = x.mapIndices[gi]; c.pageBase = pageBase;
             x.chunks.push_back(c);
         }
         o = data + size;
