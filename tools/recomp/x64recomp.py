@@ -273,8 +273,12 @@ class FuncLifter:
                     break
                 if m.startswith('j'):
                     t = self.imm_target(i)
-                    self.labels.add(t)
-                    work.append(t)
+                    if self.is_internal_jump(t):
+                        self.labels.add(t)
+                        work.append(t)
+                    else:
+                        # conditional tail call (MSVC: jcc straight to another function's entry)
+                        self.callees.add(t)
                 if m == 'call':
                     slot = self.iat_slot(i)
                     if slot:
@@ -418,8 +422,10 @@ class FuncLifter:
             if self.img.is_entry(t):
                 return False                     # tail call ke awal fungsi yang diketahui
             rt2 = self.img.func_range(t)
-            if t % 16 == 0 and self.img.code(t - 1, 1)[0] == 0xCC and not (rt2 and rt2[0] < t < rt2[1]):
-                return False                     # tail call ke fungsi leaf (sejajar 16, setelah padding int3, di luar .pdata lain)
+            if t % 4 == 0 and self.img.code(t - 1, 1)[0] in (0xCC, 0xC3) and not (rt2 and rt2[0] < t < rt2[1]):
+                # tail call ke fungsi leaf: tepat setelah int3/ret (batas fungsi), sejajar 4 (sebagian pustaka
+                # di image ini dikompilasi dengan perataan 4), di luar .pdata lain
+                return False
             raise LiftError(f"Lompatan mundur di fungsi leaf tanpa .pdata {self.entry:#x} -> {t:#x}")
         gap = self.img.code(self.entry, t - self.entry)
         if b'\xcc\xcc' in gap:
@@ -1165,6 +1171,8 @@ class Emitter:
         if m in self.COND:
             self.need_flags(i)
             t = self.f.imm_target(i)
+            if t not in self.f.labels:
+                return f"if ({self.COND[m]}) {{ f_{t:x}(c); return; }}"
             return f"if ({self.COND[m]}) goto L_{t:x};"
         raise LiftError(f"Instruksi tidak didukung: {i.address:#x} {m} {i.op_str}")
 
