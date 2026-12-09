@@ -1,0 +1,2 @@
+{"initMs":171.583,"gpu":"llvmpipe (LLVM 20.1.2, 128 bits)","vendorId":65541,"deviceId":0,"apiVersion":4211006,"driverVersion":104865800,"bcSupported":true,"renderScale":0.5,"internalW":160,"internalH":100,"bc1Native":true,"bc1DiffBytes":2700,"fpsCap":30,"pacedMsFor12":367.407,"uncappedFps":3476.09,"pipelineCacheBytes":32,"pass":true,"failed":[],"lastError":""}
+renderer self-test: LULUS (0 gagal)
