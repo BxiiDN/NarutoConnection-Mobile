@@ -10,6 +10,7 @@
 #include "engine/asset/texdecode.h"
 #include "engine/asset/xfbin.h"
 #include "engine/asset/skeleton.h"
+#include "engine/asset/nud.h"
 #include <cmath>
 
 using namespace nsc;
@@ -142,8 +143,40 @@ static void testSkeleton() {
     Bone bb; CHECK(!parseCoord(bad.data(), uint32_t(bad.size()), bb, err));
 }
 
+static void testNudSkinnedType1() {
+    // Synthetic NDP3: one polyset, one triangle-list polygon, vertType 1 (pos+pad, normal+pad = 32 bytes)
+    // with boneType 0x10 (4 x u32 ids + 4 x f32 weights) in the add clump.
+    std::vector<uint8_t> b(344, 0);
+    auto w32 = [&](size_t o, uint32_t v) { b[o] = uint8_t(v >> 24); b[o + 1] = uint8_t(v >> 16); b[o + 2] = uint8_t(v >> 8); b[o + 3] = uint8_t(v); };
+    auto wf = [&](size_t o, float f) { uint32_t u; memcpy(&u, &f, 4); w32(o, u); };
+    memcpy(b.data(), "NDP3", 4); w32(4, 344); b[10] = 0; b[11] = 1;           // fileSize, 1 polyset
+    w32(16, 96); w32(20, 8); w32(24, 0); w32(28, 192);                      // poly clump @144 (6 idx bytes + pad), add clump 3 x 64
+    wf(32, 0); wf(36, 0); wf(40, 0); wf(44, 100);                           // bounding sphere
+    b[48 + 40] = 0xFF; b[48 + 41] = 0xFF; b[48 + 43] = 1; w32(48 + 44, 96);   // bind -1, 1 polygon @96
+    b[96 + 13] = 3; b[96 + 14] = 0x11; b[96 + 33] = 3; b[96 + 34] = 0x40;     // vc 3, type 1|0x10, ic 3, list
+    b[145] = 0; b[147] = 1; b[149] = 2;                                      // indices 0 1 2
+    for (int i = 0; i < 3; ++i) {
+        size_t v = 152 + 64 * size_t(i);
+        wf(v, float(i)); wf(v + 4, float(2 * i)); wf(v + 8, float(3 * i)); wf(v + 12, 1.f);
+        wf(v + 16, 0); wf(v + 20, 1); wf(v + 24, 0); wf(v + 28, 0);
+        for (int k = 0; k < 4; ++k) w32(v + 32 + 4 * size_t(k), uint32_t(5 + k + i));
+        wf(v + 48, 0.5f); wf(v + 52, 0.25f); wf(v + 56, 0.25f); wf(v + 60, 0);
+    }
+    NudMesh m; std::string err;
+    CHECK(parseNud(b.data(), b.size(), m, err));
+    CHECK(m.polysets.size() == 1 && m.polysets[0].size() == 1);
+    if (m.polysets.empty() || m.polysets[0].empty()) return;
+    auto &P = m.polysets[0][0];
+    CHECK(P.vertices.size() == 3 && P.triangles.size() == 3);
+    auto &V = P.vertices[2];
+    CHECK(V.pos[0] == 2 && V.pos[1] == 4 && V.pos[2] == 6);
+    CHECK(V.normal[1] == 1 && V.normal[0] == 0);
+    CHECK(V.boneIds[0] == 7 && V.boneIds[3] == 10);
+    CHECK(V.weights[0] == 0.5f && V.weights[2] == 0.25f);
+}
+
 int main() {
-    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton();
+    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton(); testNudSkinnedType1();
     printf("engine asset tests: %s (%d gagal)\n", fails ? "GAGAL" : "LULUS", fails);
     return fails ? 1 : 0;
 }

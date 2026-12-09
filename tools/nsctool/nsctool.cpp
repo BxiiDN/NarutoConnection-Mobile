@@ -214,7 +214,7 @@ int main(int argc, char **argv) {
         size_t max = argc > 4 ? strtoul(argv[4], nullptr, 0) : ~size_t(0), files = 0, clumps = 0, bones = 0, clumpFail = 0;
         uint64_t verts = 0, rawOut = 0, outBy[6] = {0}, badBind = 0, skinned = 0, skinnedOut = 0;
         std::map<std::string, size_t> why;
-        std::vector<float> dDirect, dShift, dRev;
+        std::vector<float> dDirect, dShift, dRev, dOrd[6], dRad;
         for (auto &p : v.list(argc > 3 ? argv[3] : "bod1.xfbin")) {
             if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
             if (files++ >= max) break;
@@ -226,6 +226,8 @@ int main(int argc, char **argv) {
                 ++clumps; bones += sk.bones.size();
                 std::vector<std::array<float, 16>> W[6];
                 for (int o = 0; o < 6; ++o) W[o] = sk.world(EulerOrder(o));
+                Skeleton skr = sk; for (auto &bn : skr.bones) for (float &r : bn.rotDeg) r = r * 180.0f / float(M_PI);
+                auto Wr = skr.world(EulerOrder::XYZ);  // control: rotations stored in radians
                 for (auto *mc : x.ofType("nuccChunkModel")) {
                     if (mc->page != cl->page) continue;  // models of this clump live in the same page
                     const uint8_t *d = out.data() + mc->dataOffset, *nd = nullptr;
@@ -245,6 +247,8 @@ int main(int argc, char **argv) {
                                     int k = 0; for (int j = 1; j < 4; ++j) if (V.weights[j] > V.weights[k]) k = j;
                                     size_t bi = V.boneIds[k], nb = sk.bones.size();
                                     if (bi >= nb) { ++badBind; continue; }
+                                    for (int o = 0; o < 6; ++o) { const auto &M = W[o][bi]; float dx = V.pos[0] - M[12], dy = V.pos[1] - M[13], dz = V.pos[2] - M[14]; dOrd[o].push_back(std::sqrt(dx * dx + dy * dy + dz * dz)); }
+                                    { const auto &M = Wr[bi]; float dx = V.pos[0] - M[12], dy = V.pos[1] - M[13], dz = V.pos[2] - M[14]; dRad.push_back(std::sqrt(dx * dx + dy * dy + dz * dz)); }
                                     auto dist = [&](size_t b) { const auto &M = W[0][b]; float dx = V.pos[0] - M[12], dy = V.pos[1] - M[13], dz = V.pos[2] - M[14]; return std::sqrt(dx * dx + dy * dy + dz * dz); };
                                     dDirect.push_back(dist(bi)); dShift.push_back(dist((bi + 7) % nb)); dRev.push_back(dist(nb - 1 - bi));
                                 }
@@ -269,6 +273,8 @@ int main(int argc, char **argv) {
         auto med = [](std::vector<float> &v) { if (v.empty()) return 0.0f; std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end()); return v[v.size() / 2]; };
         printf("jarak verteks skinned ke posisi tulang berbobot terbesar (median): indeks langsung %.3f | kontrol geser+7 %.3f | kontrol dibalik %.3f\n",
                double(med(dDirect)), double(med(dShift)), double(med(dRev)));
+        for (int o = 0; o < 6; ++o) printf("  urutan %s: median %.3f\n", eulerName(EulerOrder(o)), double(med(dOrd[o])));
+        printf("  rotasi sebagai radian (XYZ): median %.3f\n", double(med(dRad)));
         return 0;
     }
     if (cmd == "bitprofile") {
