@@ -182,9 +182,21 @@ Instruksi ditambahkan hanya jika muncul di closure jalur startup. Instruksi terb
   zygote belum diuji.
 - Sentinel impor (`0x7FFE…`, `0x7FFF…`) berada di luar VA 39 bit Pad 6. Sentinel ini hanya token di data dan tidak
   pernah dipetakan maupun dieksekusi di ARM64, jadi tidak perlu translasi.
-- Hasil rekompilasi saat ini masih memakai memori guest per halaman (translasi lewat tabel hash + TLB), bukan
-  identity map. Karena reservasi di alamat asli terbukti tersedia, identity map (M3) dapat dikerjakan tanpa
-  translasi alamat.
+- **M3 identity map (10 Des 2026)**: build dengan `-DRT_IDENTITY` memetakan image di ImageBase asli
+  (`MAP_FIXED_NOREPLACE`, isi section dari file, proteksi per section: tulis hanya untuk `IMAGE_SCN_MEM_WRITE`, celah
+  `PROT_NONE`, tanpa `PROT_EXEC`), serta setiap `rt_map` (TEB, stack, commit `VirtualAlloc`) di alamatnya sendiri.
+  `rdN`/`wrN` menjadi satu load/store langsung (`memcpy` tak rata). Akses ke alamat tak terpetakan atau tulis ke
+  halaman read-only menjadi SIGSEGV yang dilaporkan sebagai trap (jalur panggilan guest tetap dicetak). Stack/scratch
+  bawaan harness dipindah ke `0x5_0010_0000`/`0x5_1000_0000` (di bawah VA 39 bit). `NSCM_WATCH` hanya ada di mode
+  halaman. Mode halaman tetap ada untuk diagnosis.
+
+  | Uji | Mode halaman | Identity map |
+  |---|---|---|
+  | Startup CRT → WinMain, host | IDENTIK | **IDENTIK**, DIGEST `0d368754…` |
+  | Startup CRT → WinMain, Pad 6 | IDENTIK | **IDENTIK**, DIGEST `0d368754…` |
+  | CPK penuh 4.012 entri (595,8 MB → 2,61 GB), Pad 6, `-O2` | 84,6 s | **32,9 s (2,6×)**, DIGEST `54873e61…` sama |
+
+  `init/run_start_device.sh` menerima `MEM=identity` dan `TARGET=host`.
 
 ## Bukti 3: startup CRT asli NSUNSC.exe sampai WinMain
 

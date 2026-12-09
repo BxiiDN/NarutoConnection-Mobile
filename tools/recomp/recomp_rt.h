@@ -8,6 +8,7 @@
 #define RECOMP_RT_H
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 
 #define RT_CS_DEPTH 64
 typedef struct {
@@ -33,11 +34,18 @@ extern rt_stat_t rt_stat;
 #define RT_IMPORT_SENTINEL_STEP 16ull
 
 #define RECOMP_RET_SENTINEL 0x00000000DEADC0DEull
-#define GUEST_STACK_TOP     0x00007FF000100000ull
 #define GUEST_STACK_SIZE    0x0000000000100000ull
+#define GUEST_SCRATCH_SIZE  0x0000000003000000ull
+#ifdef RT_IDENTITY
+/* Identity map: alamat guest = alamat host. VA Pad 6 hanya 39 bit, jadi stack/scratch bawaan (yang dipilih
+   harness, bukan alamat milik game) dipindah ke bawah 0x8000000000. Image tetap di ImageBase asli. */
+#define GUEST_STACK_TOP     0x0000000500100000ull
+#define GUEST_SCRATCH_BASE  0x0000000510000000ull
+#else
+#define GUEST_STACK_TOP     0x00007FF000100000ull
 /* Region data uji (buffer input harness); bukan bagian image game. */
 #define GUEST_SCRATCH_BASE  0x00007FE000000000ull
-#define GUEST_SCRATCH_SIZE  0x0000000003000000ull
+#endif
 
 _Noreturn void trap(const char *why);
 _Noreturn void rt_trapf(cpu_t *c, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -69,6 +77,20 @@ int rt_dispatch_extern(cpu_t *c, uint64_t t, uint64_t from) __attribute__((weak)
 void rt_cpuid(cpu_t *c) __attribute__((weak));
 void rt_xgetbv(cpu_t *c) __attribute__((weak));
 
+#ifdef RT_IDENTITY
+/* Akses langsung: guest memory dipetakan di alamat aslinya dengan proteksi section. Akses ke alamat tak
+   terpetakan atau tulis ke halaman read-only menjadi SIGSEGV, yang dilaporkan harness sebagai trap. */
+#define RT_LD(T, a) ({ T v_; memcpy(&v_, (const void *)(uintptr_t)(a), sizeof v_); v_; })
+#define RT_ST(T, a, v) do { T v_ = (v); memcpy((void *)(uintptr_t)(a), &v_, sizeof v_); } while (0)
+static inline uint8_t rd8(cpu_t *c, uint64_t a) { (void)c; return RT_LD(uint8_t, a); }
+static inline uint16_t rd16(cpu_t *c, uint64_t a) { (void)c; return RT_LD(uint16_t, a); }
+static inline uint32_t rd32(cpu_t *c, uint64_t a) { (void)c; return RT_LD(uint32_t, a); }
+static inline uint64_t rd64(cpu_t *c, uint64_t a) { (void)c; return RT_LD(uint64_t, a); }
+static inline void wr8(cpu_t *c, uint64_t a, uint8_t v) { (void)c; RT_ST(uint8_t, a, v); }
+static inline void wr16(cpu_t *c, uint64_t a, uint16_t v) { (void)c; RT_ST(uint16_t, a, v); }
+static inline void wr32(cpu_t *c, uint64_t a, uint32_t v) { (void)c; RT_ST(uint32_t, a, v); }
+static inline void wr64(cpu_t *c, uint64_t a, uint64_t v) { (void)c; RT_ST(uint64_t, a, v); }
+#else
 static inline uint8_t rd8(cpu_t *c, uint64_t a) { (void)c; return *rt_page(a, 0); }
 static inline uint16_t rd16(cpu_t *c, uint64_t a) { return (uint16_t)(rd8(c, a) | (uint16_t)rd8(c, a + 1) << 8); }
 static inline uint32_t rd32(cpu_t *c, uint64_t a) { return rd16(c, a) | (uint32_t)rd16(c, a + 2) << 16; }
@@ -77,6 +99,7 @@ static inline void wr8(cpu_t *c, uint64_t a, uint8_t v) { (void)c; *rt_page(a, 1
 static inline void wr16(cpu_t *c, uint64_t a, uint16_t v) { wr8(c, a, (uint8_t)v); wr8(c, a + 1, (uint8_t)(v >> 8)); }
 static inline void wr32(cpu_t *c, uint64_t a, uint32_t v) { wr16(c, a, (uint16_t)v); wr16(c, a + 2, (uint16_t)(v >> 16)); }
 static inline void wr64(cpu_t *c, uint64_t a, uint64_t v) { wr32(c, a, (uint32_t)v); wr32(c, a + 4, (uint32_t)(v >> 32)); }
+#endif
 
 /* TEB: hanya field yang dimodelkan yang boleh diakses lewat gs:; selain itu TRAP dengan offsetnya. */
 static inline uint64_t rt_gs(cpu_t *c, uint64_t off) {

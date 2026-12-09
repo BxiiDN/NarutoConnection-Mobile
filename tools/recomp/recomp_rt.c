@@ -3,6 +3,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#ifdef RT_IDENTITY
+#include <sys/mman.h>
+#include <errno.h>
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0x100000
+#endif
+#endif
 
 #define PAGE 4096ull
 #define MAXSEC 32
@@ -15,6 +22,7 @@ static size_t g_flen;
 static uint64_t g_base;
 static sec_t g_sec[MAXSEC];
 static int g_nsec;
+static uint64_t g_image_size;
 
 typedef struct { uint64_t key; uint8_t *mem; int writable; } slot_t;
 static slot_t g_pages[1u << HBITS];
@@ -51,10 +59,24 @@ typedef struct { uint64_t va, size; int writable; } region_t;
 static region_t g_reg[8192];
 static int g_nreg;
 
+#ifdef RT_IDENTITY
+/* Petakan [va, va+size) persis di alamat guest. Gagal bila sudah terpakai (tidak pernah menimpa mapping host). */
+static int id_mmap(uint64_t va, uint64_t size, int prot) {
+    uint64_t a = va & ~(PAGE - 1), e = (va + size + PAGE - 1) & ~(PAGE - 1);
+    void *p = mmap((void *)(uintptr_t)a, e - a, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+    if (p == MAP_FAILED) return -1;
+    if ((uint64_t)(uintptr_t)p != a) { munmap(p, e - a); return -1; }
+    return 0;
+}
+#endif
+
 int rt_map(uint64_t va, uint64_t size, int writable) {
     if (g_nreg == 8192 || size == 0) return -1;
     for (int i = 0; i < g_nreg; i++)
         if (va < g_reg[i].va + g_reg[i].size && g_reg[i].va < va + size) return -1;
+#ifdef RT_IDENTITY
+    if (id_mmap(va, size, writable ? PROT_READ | PROT_WRITE : PROT_READ)) return -1;
+#endif
     g_reg[g_nreg++] = (region_t){ va, size, writable };
     return 0;
 }
@@ -100,6 +122,34 @@ int rt_load_image(const char *path, char *err, size_t errlen) {
         h->va = g_base; h->vsize = soh; h->rawptr = 0; h->rawsize = soh; h->ch = 0x40000040; /* read, initialised data */
     }
     g_nsec = nsec + 1;
+#ifdef RT_IDENTITY
+    {
+        uint32_t soi = le32(oh + 56);   /* SizeOfImage */
+        if (id_mmap(g_base, soi, PROT_READ | PROT_WRITE)) {
+            snprintf(err, errlen, "image tidak bisa dipetakan di ImageBase 0x%llx (+0x%x)", (unsigned long long)g_base, soi);
+            return -1;
+        }
+        uint8_t *img = (uint8_t *)(uintptr_t)g_base;
+        /* Isi sama dengan rt_page mode halaman: byte mentah section (rawsize), sisanya 0. */
+        for (int i = 0; i < g_nsec; i++) {
+            sec_t *sc = &g_sec[i];
+            uint64_t n = sc->rawsize;
+            if (sc->va - g_base + n > soi) n = soi - (sc->va - g_base);
+            memcpy(img + (sc->va - g_base), g_file + sc->rawptr, n);
+        }
+        /* Proteksi: celah di luar section = tidak bisa diakses; section read-only kecuali IMAGE_SCN_MEM_WRITE.
+           Kode tidak dieksekusi dari sini (sudah direkompilasi), jadi tidak ada PROT_EXEC. */
+        mprotect(img, soi, PROT_NONE);
+        for (int i = 0; i < g_nsec; i++) {
+            sec_t *sc = &g_sec[i];
+            uint64_t span = sc->vsize > sc->rawsize ? sc->vsize : sc->rawsize;
+            uint64_t a = sc->va & ~(PAGE - 1), e = (sc->va + span + PAGE - 1) & ~(PAGE - 1);
+            if (e > g_base + soi) e = g_base + soi;
+            mprotect((void *)(uintptr_t)a, e - a, (sc->ch & 0x80000000u) ? PROT_READ | PROT_WRITE : PROT_READ);
+        }
+        g_image_size = soi;
+    }
+#endif
     return 0;
 }
 
@@ -136,6 +186,15 @@ static void watch_hit(uint64_t va) {
     dump_cs(g_cur);
 }
 
+#ifdef RT_IDENTITY
+uint8_t *rt_page(uint64_t va, int write) { (void)write; return (uint8_t *)(uintptr_t)va; }
+static int id_mapped(uint64_t va) {
+    if (va >= g_base && va < g_base + g_image_size) return 1;
+    for (int i = 0; i < g_nreg; i++) if (va >= g_reg[i].va && va < g_reg[i].va + g_reg[i].size) return 1;
+    return 0;
+}
+const uint8_t *rt_page_peek(uint64_t va) { return id_mapped(va) ? (const uint8_t *)(uintptr_t)(va & ~(PAGE - 1)) : NULL; }
+#else
 uint8_t *rt_page(uint64_t va, int write) {
     if (__builtin_expect(!g_watch_init, 0)) {
         const char *w = getenv("NSCM_WATCH");
@@ -197,6 +256,8 @@ const uint8_t *rt_page_peek(uint64_t va) {
     return NULL;
 }
 
+#endif
+
 void rt_page_initial(uint64_t va, uint8_t out[4096]) {
     uint64_t pva = va & ~(PAGE - 1);
     memset(out, 0, PAGE);
@@ -209,11 +270,29 @@ void rt_page_initial(uint64_t va, uint8_t out[4096]) {
 
 void rt_cpu_init(cpu_t *c) {
     memset(c, 0, sizeof *c);
+#ifdef RT_IDENTITY
+    /* Stack dan scratch bawaan (mode halaman membuatnya otomatis saat disentuh). */
+    if (!id_mapped(GUEST_STACK_TOP - 1)) rt_map(GUEST_STACK_TOP - GUEST_STACK_SIZE, GUEST_STACK_SIZE, 1);
+    if (!id_mapped(GUEST_SCRATCH_BASE)) rt_map(GUEST_SCRATCH_BASE, GUEST_SCRATCH_SIZE, 1);
+#endif
     c->r[4] = GUEST_STACK_TOP - 0x1000;
     g_cur = c;
 }
 
 void rt_poke64(uint64_t va, uint64_t v) {
+#ifdef RT_IDENTITY
+    /* Loader saja (mis. IAT di section read-only): buka proteksi sebentar. */
+    uint64_t a = va & ~(PAGE - 1), e = (va + 8 + PAGE - 1) & ~(PAGE - 1);
+    int ro = 0;
+    for (int i = 0; i < g_nsec; i++) {
+        sec_t *sc = &g_sec[i];
+        if (va >= sc->va && va < sc->va + (sc->vsize > sc->rawsize ? sc->vsize : sc->rawsize)) ro = !(sc->ch & 0x80000000u);
+    }
+    if (ro) mprotect((void *)(uintptr_t)a, e - a, PROT_READ | PROT_WRITE);
+    memcpy((void *)(uintptr_t)va, &v, 8);
+    if (ro) mprotect((void *)(uintptr_t)a, e - a, PROT_READ);
+    return;
+#endif
     for (int k = 0; k < 8; k++) {
         uint8_t *p = rt_page(va + k, 0);
         *p = (uint8_t)(v >> (8 * k));
