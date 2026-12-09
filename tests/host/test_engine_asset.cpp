@@ -11,6 +11,7 @@
 #include "engine/asset/xfbin.h"
 #include "engine/asset/skeleton.h"
 #include "engine/asset/nud.h"
+#include "engine/anim/animation.h"
 #include <cmath>
 
 using namespace nsc;
@@ -175,8 +176,63 @@ static void testNudSkinnedType1() {
     CHECK(V.weights[0] == 0.5f && V.weights[2] == 0.25f);
 }
 
+static bool near(float a, float b, float e = 1e-4f) { return std::fabs(a - b) <= e; }
+static bool nearM(const Mat4 &a, const Mat4 &b, float e = 1e-4f) { for (size_t i = 0; i < 16; ++i) if (!near(a[i], b[i], e)) return false; return true; }
+
+static void testAnimation() {
+    // ZYX Euler -> quaternion must equal Skeleton::world(ZYX) for a single bone.
+    Skeleton sk; Bone b; b.pos[0] = 1; b.pos[1] = -2; b.pos[2] = 3;
+    b.rotDeg[0] = 30; b.rotDeg[1] = -75; b.rotDeg[2] = 120; b.scale[0] = 1; b.scale[1] = 2; b.scale[2] = 0.5f;
+    sk.bones.push_back(b);
+    Bone c; c.parent = 0; c.pos[1] = 4; c.rotDeg[2] = 45; sk.bones.push_back(c);
+    auto W = sk.world(EulerOrder::ZYX);
+    std::vector<BoneTRS> bind; std::vector<int16_t> par; std::vector<Mat4> inv;
+    CHECK(bindFromSkeleton(sk, bind, par, inv));
+    std::vector<Mat4> world; worldFromLocal(par, bind, world);
+    CHECK(nearM(world[0], W[0]) && nearM(world[1], W[1]));
+    // Bind pose: skin palette is identity.
+    std::vector<float> pal; skinPalette(world, inv, pal);
+    Mat4 I{}; I[0] = I[5] = I[10] = I[15] = 1;
+    for (size_t k = 0; k < 2; ++k) { Mat4 m; std::copy(pal.begin() + long(16 * k), pal.begin() + long(16 * k + 16), m.begin()); CHECK(nearM(m, I)); }
+    // invertAffine(m) * m = I
+    CHECK(nearM(mul(inv[1], world[1]), I));
+    // Slerp half way between 0 and 90 deg about Z = 45 deg.
+    float z0[3] = {0, 0, 0}, z90[3] = {0, 0, 90}, z45[3] = {0, 0, 45};
+    Quat h = slerp(quatFromEulerZYXDeg(z0), quatFromEulerZYXDeg(z90), 0.5f), e = quatFromEulerZYXDeg(z45);
+    CHECK(near(std::fabs(h.x * e.x + h.y * e.y + h.z * e.z + h.w * e.w), 1.f));
+    // Clip sampling: linear translation, step scale, looping.
+    Clip clip; clip.duration = 2; clip.loop = true;
+    Track t; t.bone = 1; t.channel = Channel::Translation; t.times = {0, 1}; t.values = {{0, 0, 0, 0}, {10, 0, 0, 0}}; clip.tracks.push_back(t);
+    Track s; s.bone = 1; s.channel = Channel::Scale; s.interp = Interp::Step; s.times = {0, 1}; s.values = {{1, 1, 1, 0}, {3, 3, 3, 0}}; clip.tracks.push_back(s);
+    std::vector<BoneTRS> pose;
+    sampleClip(clip, 0.25f, bind, pose); CHECK(near(pose[1].t[0], 2.5f) && near(pose[1].s[0], 1));
+    sampleClip(clip, 1.5f, bind, pose);  CHECK(near(pose[1].t[0], 10) && near(pose[1].s[0], 3));
+    sampleClip(clip, 2.25f, bind, pose); CHECK(near(pose[1].t[0], 2.5f));   // wrapped
+    CHECK(near(pose[0].t[1], -2));                                          // untouched bone keeps bind pose
+}
+
+static void test16bit() {
+    CHECK(nutFormat(6) == TexFormat::A1RGB5 && nutFormat(7) == TexFormat::RGBA4444);
+    CHECK(texLevelSize(TexFormat::A1RGB5, 4, 2) == 16 && texLevelSize(TexFormat::RGBA4444, 4, 2) == 16);
+    // A1RGB5, big-endian: 0xFC00 = alpha 1, ch0 31; 0x03E0 = alpha 0, ch1 31; 0x801F = alpha 1, ch2 31.
+    uint8_t a[6] = {0xFC, 0x00, 0x03, 0xE0, 0x80, 0x1F};
+    std::vector<uint8_t> o;
+    NutTexture t; t.width = 3; t.height = 1; t.format = TexFormat::A1RGB5; t.mipSizes = {6}; t.dataSize = 6;
+    CHECK(decodeToRgba8(TexFormat::A1RGB5, a, 3, 1, o) && o.size() == 12);
+    if (o.size() == 12) {
+        CHECK(o[0] == 255 && o[1] == 0 && o[2] == 0 && o[3] == 255);
+        CHECK(o[4] == 0 && o[5] == 255 && o[6] == 0 && o[7] == 0);
+        CHECK(o[8] == 0 && o[9] == 0 && o[10] == 255 && o[11] == 255);
+    }
+    // RGBA4444, big-endian 0x1234 -> 0x11 0x22 0x33 0x44.
+    uint8_t b[2] = {0x12, 0x34};
+    NutTexture u; u.width = 1; u.height = 1; u.format = TexFormat::RGBA4444; u.mipSizes = {2}; u.dataSize = 2;
+    CHECK(decodeToRgba8(TexFormat::RGBA4444, b, 1, 1, o) && o.size() == 4);
+    if (o.size() == 4) CHECK(o[0] == 0x11 && o[1] == 0x22 && o[2] == 0x33 && o[3] == 0x44);
+}
+
 int main() {
-    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton(); testNudSkinnedType1();
+    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton(); testNudSkinnedType1(); testAnimation(); test16bit();
     printf("engine asset tests: %s (%d gagal)\n", fails ? "GAGAL" : "LULUS", fails);
     return fails ? 1 : 0;
 }

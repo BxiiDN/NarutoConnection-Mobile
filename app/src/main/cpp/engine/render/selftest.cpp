@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "nscore/io.h"
+#include "../anim/animation.h"
 
 namespace nsc {
 
@@ -16,6 +17,21 @@ void quad(std::vector<Vertex> &v, std::vector<uint32_t> &i) {
     float p[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}, uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     for (int k = 0; k < 4; ++k) v.push_back({{p[k][0], p[k][1], 0}, {0, 0, 1}, {uv[k][0], uv[k][1]}});
     for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u}) i.push_back(k);
+}
+// Procedural two-bone bar (x in [-0.1, 0.1], y in [-1, 1]); lower half bound to bone 0, upper half to bone 1.
+void skinnedBar(std::vector<Vertex> &v, std::vector<uint32_t> &i) {
+    const int seg = 8;
+    for (int k = 0; k <= seg; ++k) {
+        float y = -1.0f + 2.0f * float(k) / seg;
+        uint8_t bone = y < 0 ? 0 : 1;
+        for (float x : {-0.1f, 0.1f}) {
+            Vertex q{{x, y, 0}, {0, 0, 1}, {0.5f, 0.5f}};
+            q.bones[0] = bone; q.weights[0] = 1;
+            v.push_back(q);
+        }
+    }
+    for (uint32_t k = 0; k < uint32_t(seg); ++k)
+        for (uint32_t t : {2 * k, 2 * k + 1, 2 * k + 3, 2 * k, 2 * k + 3, 2 * k + 2}) i.push_back(t);
 }
 const uint8_t *px(const std::vector<uint8_t> &img, uint32_t w, uint32_t x, uint32_t y) { return &img[(size_t(y) * w + x) * 4]; }
 double msSince(std::chrono::steady_clock::time_point t) {
@@ -101,6 +117,60 @@ SelfTestResult rendererSelfTest(PFN_vkGetInstanceProcAddr gipa, const RenderSett
     size_t big = 0;
     for (size_t k = 0; k < a.size() && k < b.size(); ++k) if ((a[k] > b[k] ? a[k] - b[k] : b[k] - a[k]) > 2) ++big;
     check(a.size() == b.size() && big == 0, "bc1NativeEqualsCpu");
+
+    // GPU skinning: bind pose must equal the rigid shape; animated pose (bone 1 rotated -90 deg about Z by a
+    // keyframed clip, slerp) must swing the upper half of the bar to +x.
+    {
+        std::vector<Vertex> bv; std::vector<uint32_t> bi;
+        skinnedBar(bv, bi);
+        GpuMesh bar;
+        check(r.uploadMesh(bv, bi, bar, err), "uploadSkinned");
+        std::vector<BoneTRS> bind(2); bind[0].t[1] = -1; bind[1].t[1] = 1;   // bone 1 at world y = 0
+        std::vector<int16_t> par = {-1, 0};
+        std::vector<Mat4> bw, inv(2);
+        worldFromLocal(par, bind, bw);
+        for (int k = 0; k < 2; ++k) check(invertAffine(bw[size_t(k)], inv[size_t(k)]), "inverseBind");
+        Clip clip; clip.duration = 1; clip.loop = false;
+        float z0[3] = {0, 0, 0}, zm90[3] = {0, 0, -90};
+        Quat q0 = quatFromEulerZYXDeg(z0), q1 = quatFromEulerZYXDeg(zm90);
+        Track tr2; tr2.bone = 1; tr2.channel = Channel::Rotation; tr2.times = {0, 1};
+        tr2.values = {{q0.x, q0.y, q0.z, q0.w}, {q1.x, q1.y, q1.z, q1.w}};
+        clip.tracks.push_back(tr2);
+        auto toPx = [&](float x, float y, uint32_t &ox, uint32_t &oy) {
+            float c[4];
+            for (int row = 0; row < 4; ++row) c[row] = vp[row] * x + vp[4 + row] * y + vp[12 + row];
+            ox = uint32_t(float(rx) + (c[0] / c[3] * 0.5f + 0.5f) * float(rw));
+            oy = uint32_t(float(ry) + (c[1] / c[3] * 0.5f + 0.5f) * float(rh));
+        };
+        auto covered = [&](const std::vector<uint8_t> &im, float x, float y) {
+            uint32_t ox, oy; toPx(x, y, ox, oy);
+            if (ox >= W || oy >= H) return false;
+            const uint8_t *p = px(im, W, ox, oy);
+            return p[0] > 200 && p[2] < 50;   // red bar over blue clear
+        };
+        RenderSettings s7 = s;
+        check(r.applySettings(s7, err), "applySkin");
+        r.sceneRect(rx, ry, rw, rh);
+        DrawItem d{&bar, &tr, {}, {1, 1, 1, 1}, 0}; mat4Identity(d.model);
+        for (int pose = 0; pose < 2; ++pose) {
+            std::vector<BoneTRS> cur; std::vector<Mat4> wd; std::vector<float> pal;
+            sampleClip(clip, pose ? 1.0f : 0.0f, bind, cur);
+            worldFromLocal(par, cur, wd);
+            skinPalette(wd, inv, pal);
+            std::vector<uint8_t> im;
+            check(r.drawFrame(vp, {d}, clear, light, err, &pal) && r.readback(im, err), "drawSkinned");
+            if (im.size() != size_t(W) * H * 4) continue;
+            bool up = covered(im, 0, 0.6f), down = covered(im, 0, -0.6f), right = covered(im, 0.6f, 0), left = covered(im, -0.6f, 0);
+            if (pose == 0) check(up && down && !right && !left, "skinBindPose");
+            else check(down && right && !up && !left, "skinAnimated");
+            j.kvb(pose ? "skinAnimRight" : "skinBindUp", pose ? right : up);
+        }
+        DrawItem bad = d; bad.boneBase = 5;
+        std::vector<float> one(16, 0.f);
+        check(!r.drawFrame(vp, {bad}, clear, light, err, &one), "skinPaletteBounds");
+        err.clear();
+        r.destroy(bar);
+    }
 
     // Texture quality (mip skip) from the launcher.
     NutTexture mt; mt.width = 8; mt.height = 8; mt.format = TexFormat::RGBA8; mt.mipSizes = {256, 64, 16, 4};

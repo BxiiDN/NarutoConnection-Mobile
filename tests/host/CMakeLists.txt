@@ -24,7 +24,7 @@ set(ENGINE ${CMAKE_CURRENT_SOURCE_DIR}/../../app/src/main/cpp/engine)
 set(CPPROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../app/src/main/cpp)
 add_executable(test_engine_asset test_engine_asset.cpp
     ${ENGINE}/asset/nucc_cipher.cpp ${ENGINE}/asset/vfs.cpp ${ENGINE}/asset/xfbin.cpp ${ENGINE}/asset/ntp3.cpp
-    ${ENGINE}/asset/nud.cpp ${ENGINE}/asset/texdecode.cpp ${ENGINE}/asset/skeleton.cpp ${NSCORE}/io.cpp ${NSCORE}/cpk.cpp)
+    ${ENGINE}/asset/nud.cpp ${ENGINE}/asset/texdecode.cpp ${ENGINE}/asset/skeleton.cpp ${ENGINE}/anim/animation.cpp ${NSCORE}/io.cpp ${NSCORE}/cpk.cpp)
 target_include_directories(test_engine_asset PRIVATE ${CPPROOT})
 target_compile_options(test_engine_asset PRIVATE -Wall -Wextra -fsanitize=address,undefined -g)
 target_link_options(test_engine_asset PRIVATE -fsanitize=address,undefined)
@@ -47,7 +47,7 @@ if(Vulkan_FOUND AND GLSLC AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE} ${ENGINE}/shaders/embed_spv.py ${GEN}/mesh_spv.h
                 mesh_vert_spv=${GEN}/mesh.vert.spv mesh_frag_spv=${GEN}/mesh.frag.spv
         DEPENDS ${ENGINE}/shaders/mesh.vert ${ENGINE}/shaders/mesh.frag)
-    add_executable(test_renderer test_renderer.cpp ${ENGINE}/render/renderer.cpp ${ENGINE}/render/selftest.cpp
+    add_executable(test_renderer test_renderer.cpp ${ENGINE}/render/renderer.cpp ${ENGINE}/render/selftest.cpp ${ENGINE}/anim/animation.cpp
         ${ENGINE}/asset/texdecode.cpp ${ENGINE}/asset/ntp3.cpp ${NSCORE}/io.cpp ${GEN}/mesh_spv.h)
     target_include_directories(test_renderer PRIVATE ${CPPROOT} ${GEN} ${Vulkan_INCLUDE_DIRS})
     target_compile_options(test_renderer PRIVATE -Wall -Wextra -Wno-missing-field-initializers -g)

@@ -23,14 +23,17 @@ struct RenderSettings {
     bool forceCpuTextureDecode = false;
 };
 
-struct Vertex { float pos[3]; float normal[3]; float uv[2]; };
+// bones/weights: GPU skinning. All weights 0 = rigid vertex (model matrix only).
+struct Vertex { float pos[3]; float normal[3]; float uv[2]; uint8_t bones[4] = {0, 0, 0, 0}; float weights[4] = {0, 0, 0, 0}; };
 
 struct GpuTexture { VkImage image = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE;
                     VkDescriptorSet set = VK_NULL_HANDLE; uint32_t width = 0, height = 0; bool nativeBc = false; };
 struct GpuMesh { VkBuffer vb = VK_NULL_HANDLE, ib = VK_NULL_HANDLE; VkDeviceMemory vmem = VK_NULL_HANDLE, imem = VK_NULL_HANDLE;
                  uint32_t indexCount = 0; };
 
-struct DrawItem { const GpuMesh *mesh; const GpuTexture *tex; float model[16]; float tint[4]; };
+// boneBase: first matrix of this draw in the frame's bone palette (-1 = not skinned).
+struct DrawItem { const GpuMesh *mesh; const GpuTexture *tex; float model[16]; float tint[4]; int32_t boneBase = -1; };
+constexpr uint32_t kMaxBoneMatrices = 8192;  // per frame, 512 KiB
 
 struct DeviceInfo {
     std::string name, driver;
@@ -57,8 +60,9 @@ public:
     void destroy(GpuMesh &m);
 
     // Renders one frame. view/proj are column-major. Returns false on device loss.
+    // bonePalette: column-major mat4s (16 floats each) referenced by DrawItem::boneBase; at most kMaxBoneMatrices.
     bool drawFrame(const float viewProj[16], const std::vector<DrawItem> &items, const float clear[4],
-                   const float lightDir[4], std::string &err);
+                   const float lightDir[4], std::string &err, const std::vector<float> *bonePalette = nullptr);
     // Offscreen only: copies the last output image into rgba (width*height*4).
     bool readback(std::vector<uint8_t> &rgba, std::string &err);
 
@@ -107,6 +111,11 @@ private:
     VkPipelineLayout layout_ = VK_NULL_HANDLE;
     VkPipeline pipe_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout dsl_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout boneDsl_ = VK_NULL_HANDLE;
+    VkDescriptorSet boneSet_ = VK_NULL_HANDLE;
+    VkBuffer boneBuf_ = VK_NULL_HANDLE;
+    VkDeviceMemory boneMem_ = VK_NULL_HANDLE;
+    float *boneMapped_ = nullptr;
     VkDescriptorPool dpool_ = VK_NULL_HANDLE;
     VkSampler sampler_ = VK_NULL_HANDLE;
     VkCommandPool pool_ = VK_NULL_HANDLE;

@@ -7,7 +7,7 @@
 
 namespace nsc {
 
-enum class TexFormat { Unknown, BC1, BC2, BC3, BC4, BC5, RGB565, RGBA4444, RGBA8, BGRA8 };
+enum class TexFormat { Unknown, BC1, BC2, BC3, BC4, BC5, RGB565, RGBA4444, A1RGB5, RGBA8, BGRA8 };
 const char *texFormatName(TexFormat f);
 bool texFormatCompressed(TexFormat f);
 // Byte size of one mip level as the format defines it.

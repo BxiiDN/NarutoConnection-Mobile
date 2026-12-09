@@ -101,6 +101,20 @@ bool decodeToRgba8(TexFormat f, const uint8_t *src, uint32_t w, uint32_t h, std:
                 rgb565(c, rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]); rgba[i * 4 + 3] = 255;
             }
             return true;
+        case TexFormat::A1RGB5:
+            for (size_t i = 0; i < size_t(w) * h; ++i) {
+                uint16_t c = uint16_t(src[2 * i] << 8 | src[2 * i + 1]);
+                auto x5 = [](uint32_t v) { return uint8_t((v << 3) | (v >> 2)); };
+                rgba[i * 4] = x5((c >> 10) & 31); rgba[i * 4 + 1] = x5((c >> 5) & 31); rgba[i * 4 + 2] = x5(c & 31);
+                rgba[i * 4 + 3] = (c & 0x8000) ? 255 : 0;
+            }
+            return true;
+        case TexFormat::RGBA4444:
+            for (size_t i = 0; i < size_t(w) * h; ++i) {
+                uint16_t c = uint16_t(src[2 * i] << 8 | src[2 * i + 1]);
+                for (int k = 0; k < 4; ++k) rgba[i * 4 + size_t(k)] = uint8_t(((c >> (12 - 4 * k)) & 15) * 17);
+            }
+            return true;
         case TexFormat::RGBA8:
             std::memcpy(rgba.data(), src, rgba.size());
             return true;

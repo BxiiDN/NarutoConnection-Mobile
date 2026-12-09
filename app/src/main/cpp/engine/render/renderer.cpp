@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "renderer.h"
 
+#include <cstddef>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -281,17 +283,37 @@ bool Renderer::createPipeline(std::string &err) {
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     dl.bindingCount = 1; dl.pBindings = &b;
     VKCHECK(vk_.vkCreateDescriptorSetLayout(dev_, &dl, nullptr, &dsl_), "vkCreateDescriptorSetLayout");
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096};
+    VkDescriptorSetLayoutBinding bb{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
+    dl.pBindings = &bb;
+    VKCHECK(vk_.vkCreateDescriptorSetLayout(dev_, &dl, nullptr, &boneDsl_), "vkCreateDescriptorSetLayout(bones)");
+    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dp.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT; dp.maxSets = 4096; dp.poolSizeCount = 1; dp.pPoolSizes = &ps;
+    dp.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT; dp.maxSets = 4097; dp.poolSizeCount = 2; dp.pPoolSizes = ps;
     VKCHECK(vk_.vkCreateDescriptorPool(dev_, &dp, nullptr, &dpool_), "vkCreateDescriptorPool");
     VkSamplerCreateInfo smp{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     smp.magFilter = smp.minFilter = VK_FILTER_LINEAR; smp.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     smp.addressModeU = smp.addressModeV = smp.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT; smp.maxLod = 16;
     VKCHECK(vk_.vkCreateSampler(dev_, &smp, nullptr, &sampler_), "vkCreateSampler");
-    VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 160};
+    // Bone palette: one host-visible storage buffer, persistently mapped. A single frame is in flight
+    // (drawFrame waits on the fence first), so the CPU never overwrites matrices the GPU is still reading.
+    if (!makeBuffer(VkDeviceSize(kMaxBoneMatrices) * 64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, boneBuf_, boneMem_, err)) return false;
+    VKCHECK(vk_.vkMapMemory(dev_, boneMem_, 0, VK_WHOLE_SIZE, 0, reinterpret_cast<void **>(&boneMapped_)), "vkMapMemory(bones)");
+    for (uint32_t i = 0; i < kMaxBoneMatrices; ++i)
+        for (int k = 0; k < 16; ++k) boneMapped_[i * 16 + k] = (k % 5 == 0) ? 1.f : 0.f;
+    {
+        VkDescriptorSetAllocateInfo ba{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        ba.descriptorPool = dpool_; ba.descriptorSetCount = 1; ba.pSetLayouts = &boneDsl_;
+        VKCHECK(vk_.vkAllocateDescriptorSets(dev_, &ba, &boneSet_), "vkAllocateDescriptorSets(bones)");
+        VkDescriptorBufferInfo bi{boneBuf_, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w.dstSet = boneSet_; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w.pBufferInfo = &bi;
+        vk_.vkUpdateDescriptorSets(dev_, 1, &w, 0, nullptr);
+    }
+    VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 176};
+    VkDescriptorSetLayout sets[2] = {dsl_, boneDsl_};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pl.setLayoutCount = 1; pl.pSetLayouts = &dsl_; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &pcr;
+    pl.setLayoutCount = 2; pl.pSetLayouts = sets; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &pcr;
     VKCHECK(vk_.vkCreatePipelineLayout(dev_, &pl, nullptr, &layout_), "vkCreatePipelineLayout");
 
     // Pipeline cache: real on-disk cache (the launcher's "shader cache"); invalid blobs are ignored by the driver.
@@ -321,9 +343,13 @@ bool Renderer::createPipeline(std::string &err) {
     st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = vs; st[0].pName = "main";
     st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = fs; st[1].pName = "main";
     VkVertexInputBindingDescription vb{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription va[3] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, 12}, {2, 0, VK_FORMAT_R32G32_SFLOAT, 24}};
+    VkVertexInputAttributeDescription va[5] = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, pos)},
+                                               {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)},
+                                               {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)},
+                                               {3, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(Vertex, bones)},
+                                               {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, weights)}};
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    vi.vertexBindingDescriptionCount = 1; vi.pVertexBindingDescriptions = &vb; vi.vertexAttributeDescriptionCount = 3; vi.pVertexAttributeDescriptions = va;
+    vi.vertexBindingDescriptionCount = 1; vi.pVertexBindingDescriptions = &vb; vi.vertexAttributeDescriptionCount = 5; vi.pVertexAttributeDescriptions = va;
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
@@ -560,9 +586,19 @@ void Renderer::pace() {
 }
 
 bool Renderer::drawFrame(const float viewProj[16], const std::vector<DrawItem> &items, const float clear[4],
-                         const float lightDir[4], std::string &err) {
+                         const float lightDir[4], std::string &err, const std::vector<float> *bonePalette) {
+    // Validate before touching the fence or the command buffer: an early return later would leave the
+    // fence unsignalled and hang the next frame.
+    uint32_t paletteMats = 0;
+    if (bonePalette) {
+        if (bonePalette->size() % 16 || bonePalette->size() / 16 > kMaxBoneMatrices) { err = "palet tulang tidak valid"; return false; }
+        paletteMats = uint32_t(bonePalette->size() / 16);
+    }
+    for (auto &it : items)
+        if (it.boneBase >= 0 && uint32_t(it.boneBase) >= paletteMats) { err = "boneBase di luar palet"; return false; }
     pace();
     VKCHECK(vk_.vkWaitForFences(dev_, 1, &fence_, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+    if (bonePalette) std::memcpy(boneMapped_, bonePalette->data(), bonePalette->size() * sizeof(float));
     uint32_t imgIndex = 0;
     if (swap_) {
         VkResult r = vk_.vkAcquireNextImageKHR(dev_, swap_, UINT64_MAX, acquireSem_, VK_NULL_HANDLE, &imgIndex);
@@ -585,11 +621,13 @@ bool Renderer::drawFrame(const float viewProj[16], const std::vector<DrawItem> &
     vk_.vkCmdSetViewport(c, 0, 1, &vp);
     vk_.vkCmdSetScissor(c, 0, 1, &sc);
     vk_.vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_);
+    vk_.vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 1, 1, &boneSet_, 0, nullptr);
     for (auto &it : items) {
         if (!it.mesh || !it.tex || !it.mesh->indexCount) continue;
-        struct { float mvp[16], model[16], light[4], tint[4]; } pc;
+        struct { float mvp[16], model[16], light[4], tint[4]; int32_t skin[4]; } pc;
         mat4Mul(viewProj, it.model, pc.mvp);
         std::memcpy(pc.model, it.model, 64); std::memcpy(pc.light, lightDir, 16); std::memcpy(pc.tint, it.tint, 16);
+        pc.skin[0] = it.boneBase; pc.skin[1] = int32_t(paletteMats); pc.skin[2] = pc.skin[3] = 0;
         vk_.vkCmdPushConstants(c, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
         vk_.vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &it.tex->set, 0, nullptr);
         VkDeviceSize zero = 0;
@@ -671,6 +709,11 @@ void Renderer::shutdown() {
         if (sampler_) vk_.vkDestroySampler(dev_, sampler_, nullptr);
         if (dpool_) vk_.vkDestroyDescriptorPool(dev_, dpool_, nullptr);
         if (dsl_) vk_.vkDestroyDescriptorSetLayout(dev_, dsl_, nullptr);
+        if (boneDsl_) vk_.vkDestroyDescriptorSetLayout(dev_, boneDsl_, nullptr);
+        if (boneMem_) { vk_.vkUnmapMemory(dev_, boneMem_); boneMapped_ = nullptr; }
+        if (boneBuf_) vk_.vkDestroyBuffer(dev_, boneBuf_, nullptr);
+        if (boneMem_) vk_.vkFreeMemory(dev_, boneMem_, nullptr);
+        boneDsl_ = VK_NULL_HANDLE; boneBuf_ = VK_NULL_HANDLE; boneMem_ = VK_NULL_HANDLE; boneSet_ = VK_NULL_HANDLE;
         if (pass_) vk_.vkDestroyRenderPass(dev_, pass_, nullptr);
         if (fence_) vk_.vkDestroyFence(dev_, fence_, nullptr);
         for (auto s : {acquireSem_, renderSem_}) if (s) vk_.vkDestroySemaphore(dev_, s, nullptr);
