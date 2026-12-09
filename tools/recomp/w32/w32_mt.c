@@ -292,6 +292,7 @@ static void event_set(cpu_t *c, uint64_t h, int v, const char *fn) {
     if (v) pthread_cond_broadcast(&g_cv);
     pthread_mutex_unlock(&g_mx);
 }
+void w32_mt_signal_event(cpu_t *c, uint64_t h) { event_set(c, h, 1, "OVERLAPPED.hEvent"); }
 void imp_KERNEL32_SetEvent(cpu_t *c) { event_set(c, A(0), 1, "SetEvent"); RET32(1); }
 void imp_KERNEL32_ResetEvent(cpu_t *c) { event_set(c, A(0), 0, "ResetEvent"); RET32(1); }
 void imp_KERNEL32_CreateSemaphoreA(cpu_t *c) {
@@ -333,8 +334,10 @@ void imp_KERNEL32_ReleaseMutex(cpu_t *c) {
     pthread_mutex_unlock(&g_mx);
     RET32(ok);   /* ERROR_NOT_OWNER -> 0 */
 }
+int w32_fs_is_handle(uint64_t h) __attribute__((weak)); int w32_fs_close(uint64_t h) __attribute__((weak));
 void imp_KERNEL32_CloseHandle(cpu_t *c) {
     uint64_t h = A(0);
+    if (w32_fs_is_handle && w32_fs_is_handle(h)) { RET32(w32_fs_close(h)); return; }
     pthread_mutex_lock(&g_mx);
     obj_t *o = obj_of(c, h, "CloseHandle");
     if (--o->refs <= 0) o->kind = O_FREE;            /* thread yang masih jalan memegang referensinya sendiri */

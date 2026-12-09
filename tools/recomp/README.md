@@ -325,6 +325,31 @@ Catatan kinerja: semua objek memakai satu mutex/condvar global; `t_critsec` 1,9 
 berebut). Optimasi per objek menyusul setelah profil game nyata. Slot thread (TEB/stack) belum dipakai ulang
 (batas 256 thread seumur proses).
 
+## M7: sistem file Win32 (10 Des 2026)
+
+`w32/w32_fs.c` memetakan ruang nama Windows yang dilihat game ke POSIX (host dan Android):
+
+| Path game | Path nyata | Akses |
+|---|---|---|
+| `C:\NSUNSC\...` dan path relatif | folder NSConnection milik pengguna | hanya baca |
+| `C:\NSCSAVE\...` | folder save aplikasi | baca/tulis/hapus/buat direktori |
+| lainnya | - | `ERROR_PATH_NOT_FOUND` |
+
+Nama dicocokkan per komponen tanpa peka huruf (seperti NTFS); `/` dan `\\?\` diterima. Error terakhir disimpan di
+`TEB.LastErrorValue` thread pemanggil. Fungsi: `CreateFileA/W` (lima disposition, `FILE_FLAG_BACKUP_SEMANTICS` untuk
+direktori), `ReadFile/WriteFile` (sinkron, atau dengan OVERLAPPED: offset dari struktur, hasil di
+`Internal/InternalHigh`, event diberi sinyal, EOF → `ERROR_HANDLE_EOF`), `SetFilePointer(Ex)`, `GetFileSize(Ex)`,
+`GetFileType`, `FlushFileBuffers`, `SetEndOfFile`, `GetFileInformationByHandleEx(FileStandardInfo)`,
+`GetFileAttributesA/W`, `CreateDirectoryA/W`, `RemoveDirectoryW`, `DeleteFileA/W`, `MoveFileA/W`, `CopyFileW`,
+`FindFirstFileA/W` + `FindNextFileW` + `FindClose` (wildcard `*`/`?`), `GetModuleFileNameA`, `GetCurrentDirectoryW`,
+`GetLastError/SetLastError`. Belum dimodelkan → trap: kelas info lain, `GetModuleFileName` modul lain.
+
+**Uji M7** (`m7/run_m7.sh [--device]`, PE uji milik proyek; harness membuat data uji sendiri, tanpa aset game):
+`t_read` (nama beda huruf), `t_seek`, `t_overlapped`, `t_denied` (tulis di akar game → 5, path asing → 3, tidak ada → 2),
+`t_save` (183/80/145, pindah, salin, hapus), `t_find`, `t_attrs`, `t_mtread` (4 thread, handle masing-masing).
+Host dan Pad 6: **8/8 OK**, DIGEST sama `84f93f77…`, akar game tidak berubah. Startup game sampai WinMain dengan
+`w32_mt.c` + `w32_fs.c` ditautkan: tetap identik dengan x86 di Pad 6.
+
 ## Peta hambatan menuju inisialisasi game (bukti kode)
 
 Enam ditambah tujuh fungsi yang lolos **tidak** berarti exe dapat dikonversi. Angka berikut diukur pada exe di atas.

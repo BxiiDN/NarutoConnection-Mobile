@@ -97,7 +97,8 @@ void imp_KERNEL32_GetCurrentProcessId(cpu_t *c) { RET32(w32_GetCurrentProcessId(
 void imp_KERNEL32_CreateEventW(cpu_t *c) { RET(w32_CreateEventW(A(0), (uint32_t)A(1), (uint32_t)A(2), A(3))); }
 #endif
 #ifndef W32_MT
-void imp_KERNEL32_CloseHandle(cpu_t *c) { RET32(w32_CloseHandle(A(0))); }
+int w32_fs_is_handle(uint64_t h) __attribute__((weak)); int w32_fs_close(uint64_t h) __attribute__((weak));
+void imp_KERNEL32_CloseHandle(cpu_t *c) { if (w32_fs_is_handle && w32_fs_is_handle(A(0))) { RET32(w32_fs_close(A(0))); return; } RET32(w32_CloseHandle(A(0))); }
 #endif
 void imp_api_ms_win_crt_runtime_l1_1_0__set_app_type(cpu_t *c) { w32_set_app_type((uint32_t)A(0)); }
 void imp_api_ms_win_crt_locale_l1_1_0__configthreadlocale(cpu_t *c) { RET32(w32_configthreadlocale((int32_t)A(0))); }
