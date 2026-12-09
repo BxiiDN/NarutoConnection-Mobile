@@ -168,6 +168,23 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
      * if the crashing driver was selected, the selection falls back to the system driver.
      */
     /** Runs the native renderer self-test on driver [id] with the launcher's renderer settings. */
+    /** Intent for the native engine runtime on the selected driver with the launcher's graphics settings. */
+    fun runtimeIntent(id: String): Intent? {
+        val pkg = if (id == SYSTEM) null else get(id)
+        if (id != SYSTEM && (pkg == null || !pkg.valid)) return null
+        return Intent(ctx, com.bxiidn.narutoconnection.engine.EngineActivity::class.java)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_CUSTOM, id != SYSTEM)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_DRIVER_DIR, pkg?.dir?.absolutePath?.let { "$it/" } ?: "")
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_DRIVER_NAME, pkg?.libraryName ?: "")
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_CACHE, File(paths.shaderCache, "pipeline_$id.bin").absolutePath)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_SCALE, prefs.renderScale)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_FPS, prefs.fpsCap)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_MIPSKIP, prefs.textureMipSkip)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_ASPECT, prefs.aspect16x10)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_THERMAL, true)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_REPORT, File(paths.reports, "runtime_latest.json").absolutePath)
+    }
+
     suspend fun rendererSelfTest(id: String, onState: (String) -> Unit): JSONObject {
         val started = System.currentTimeMillis()
         val out = File(paths.reports, "selftest_${id}_$started.json")

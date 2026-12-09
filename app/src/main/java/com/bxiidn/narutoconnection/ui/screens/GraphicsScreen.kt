@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,7 @@ import java.io.File
 @Composable
 fun GraphicsScreen(state: AppState) {
     val prefs = state.services.prefs
+    val ctx = LocalContext.current
     var rev by remember { mutableIntStateOf(0) }  // bump to recompose after a pref change
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -65,6 +67,10 @@ fun GraphicsScreen(state: AppState) {
                         val r = state.services.drivers.rendererSelfTest(prefs.selectedDriver) { status = it }
                         result = r; running = false; status = ""; rev++
                     }
+                })
+                NscButton("Jalankan runtime engine (adegan uji)", enabled = !running, onClick = {
+                    state.services.drivers.runtimeIntent(prefs.selectedDriver)?.let { ctx.startActivity(it) }
+                        ?: run { status = "Driver terpilih tidak valid." }
                 })
                 if (status.isNotEmpty()) Text(status, color = Nsc.TextDim)
             }

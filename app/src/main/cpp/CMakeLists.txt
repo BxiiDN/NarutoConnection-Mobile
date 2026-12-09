@@ -47,12 +47,19 @@ add_library(nscvkprobe SHARED
     engine/render/renderer.cpp
     engine/render/selftest.cpp
     engine/anim/animation.cpp
+    engine/runtime/android_runtime.cpp
+    engine/runtime/diagnostics.cpp
+    engine/runtime/thermal.cpp
+    engine/runtime/jobs.cpp
+    engine/runtime/audio.cpp
+    engine/runtime/input.cpp
+    engine/runtime/collision.cpp
     engine/asset/texdecode.cpp
     engine/asset/ntp3.cpp
     ${NSC_GEN}/mesh_spv.h)
 target_include_directories(nscvkprobe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${NSC_GEN})
 target_compile_options(nscvkprobe PRIVATE -Wall -Wextra -Wno-missing-field-initializers -O2)
-target_link_libraries(nscvkprobe log dl)
+target_link_libraries(nscvkprobe log dl android aaudio)
 
 # libadrenotools (BSD-2-Clause) — custom Vulkan driver loading without root.
 # Only supported for arm64-v8a. Its hook libraries (libmain_hook.so etc.) are built as

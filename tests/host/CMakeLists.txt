@@ -53,3 +53,12 @@ if(Vulkan_FOUND AND GLSLC AND Python3_FOUND)
     target_compile_options(test_renderer PRIVATE -Wall -Wextra -Wno-missing-field-initializers -g)
     target_link_libraries(test_renderer PRIVATE dl)
 endif()
+
+# Engine runtime modules (diagnostics, thermal governor, jobs/cache, mixer, input).
+add_executable(test_runtime test_runtime.cpp ${ENGINE}/runtime/diagnostics.cpp ${ENGINE}/runtime/thermal.cpp
+    ${ENGINE}/runtime/jobs.cpp ${ENGINE}/runtime/audio.cpp ${ENGINE}/runtime/input.cpp ${ENGINE}/runtime/collision.cpp)
+target_include_directories(test_runtime PRIVATE ${CPPROOT})
+target_compile_options(test_runtime PRIVATE -Wall -Wextra -g -fsanitize=address,undefined)
+target_link_options(test_runtime PRIVATE -fsanitize=address,undefined)
+find_package(Threads REQUIRED)
+target_link_libraries(test_runtime PRIVATE Threads::Threads)

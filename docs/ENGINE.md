@@ -56,3 +56,21 @@ cache shader. Opsi lain (AA, bayangan, bloom, dst.) tetap terkunci.
 
 Logika pertarungan asli ada di kode `NSUNSC.exe`; mesin native harus mengimplementasikannya ulang. Itu
 pekerjaan terbesar dan belum dimulai.
+
+## Runtime Android (`engine/runtime`, proses `:engine`)
+
+Dibuka dari Grafis → "Jalankan runtime engine (adegan uji)", dengan driver terpilih (sistem atau Turnip lewat
+libadrenotools) dan pengaturan grafis peluncur. Adegannya konten uji prosedural (lantai kotak-kotak, balok, figur
+kolom dua tulang); tidak memuat aset game.
+
+| Modul | Isi | Uji |
+|---|---|---|
+| `android_runtime` | thread render pada `ANativeWindow`, siklus surface (buat/ubah ukuran/hancur), pause/resume, JNI | build CI; perangkat belum |
+| `diagnostics` | FPS, frame time rata-rata/p99/maks, CPU % proses, RSS, RAM sistem, zona termal, GPU busy/clock kgsl | host (pohon /proc & /sys palsu) |
+| `thermal` | governor: ≥46 °C → 30 FPS, ≥52 °C → 30 FPS + skala render ×0,75; histeresis 4 °C, jeda minimal 10 s | host |
+| `jobs` | pool worker (maks 4, menyisakan inti untuk render+audio) + cache aset LRU (20% RAM, 256 MiB–1,5 GiB) | host (ASan/UBSan) |
+| `audio` | mixer float stereo 48 kHz (voice, loop, gain, clamp) + stream AAudio low-latency | mixer host; AAudio perangkat belum |
+| `input` | sentuhan (drag, pinch), sumbu & tombol gamepad, snapshot per frame | host |
+| `collision` | bola vs AABB dan bidang tanah, push-out iteratif | host |
+
+Overlay diagnostik diperbarui 2×/detik; nilai terburuk ditulis ke `reports/runtime_latest.json` saat keluar.

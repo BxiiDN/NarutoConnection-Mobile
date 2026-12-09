@@ -29,6 +29,7 @@ jobs:
           set -o pipefail
           /tmp/hb/test_nscore /tmp/fx 2>&1 | tee -a arm64-tests.log
           /tmp/hb/test_engine_asset 2>&1 | tee -a arm64-tests.log
+          /tmp/hb/test_runtime 2>&1 | tee -a arm64-tests.log
       - name: Engine renderer self-test on aarch64 (lavapipe, procedural content)
         run: |
           set -o pipefail
@@ -84,6 +85,8 @@ jobs:
           cmake -S tests/host -B /tmp/hostbuild -DCMAKE_BUILD_TYPE=Debug
           cmake --build /tmp/hostbuild -j 1
           /tmp/hostbuild/test_nscore /tmp/fx 2>&1 | tee ci-out/host-tests.log
+          test ${PIPESTATUS[0]} -eq 0
+          /tmp/hostbuild/test_runtime 2>&1 | tee -a ci-out/host-tests.log
           test ${PIPESTATUS[0]} -eq 0
 
       - name: Android SDK packages
