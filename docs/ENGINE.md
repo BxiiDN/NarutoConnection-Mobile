@@ -41,7 +41,11 @@ cache shader. Opsi lain (AA, bayangan, bloom, dst.) tetap terkunci.
 ## Belum ada (urutan kerja berikutnya)
 
 1. Skinning: id tulang verteks = indeks langsung tulang clump; verteks sudah di ruang model (pose bind).
-   Berikutnya: matriks invers bind per tulang, palet tulang di shader, lalu decoding `nuccChunkAnm`.
+   Berikutnya: matriks invers bind per tulang, palet tulang di shader, lalu track keyframe `nuccChunkAnm`.
+2. `nuccChunkAnm` (header terbukti 39/39 di `1firbod1c.xfbin`): +0 panjang (frame×100), +4 100, +8 u16 jumlah track,
+   +10 u16 loop, +12 u16 jumlah clump, +14 u16, +16 u32 jumlah coord; lalu per clump: u32 indeks clump, u16 jumlah
+   tulang, u16 jumlah model, kemudian id relatif halaman (semua menunjuk chunk yang ada). Track keyframe dimulai
+   setelah tabel ini; belum didekode.
 2. Pengikatan material → tekstur (`nuccChunkMaterial`), format NUT 6/7, urutan byte RGB565 (baru ukuran yang terverifikasi).
 3. Penampil arena di perangkat (SurfaceView + swapchain) setelah poin 1–2 terverifikasi.
 4. Animasi `nuccChunkAnm`, kamera, collision (`nuccChunkModelHit`), lalu logika pertarungan, chakra, ninjutsu,
