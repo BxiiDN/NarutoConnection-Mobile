@@ -259,10 +259,10 @@ dipetakan read-only di ImageBase; target `lea` setelah `int3`, atau setelah `ret
 
 | | Hasil |
 |---|---|
-| Lifting | 33.582 fungsi, 762.326 instruksi, puncak RAM 328 MB, 82 s (WSL 5 GB) |
+| Lifting | 33.819 fungsi, 763.330 instruksi, puncak RAM 329 MB, 63 s (WSL 5 GB) |
 | Rekompilasi (host x86-64) | **exit 0, mencapai WinMain** setelah 21.705 initializer `__xc` |
 | Kesetaraan state | **IDENTIK**: 542/542 halaman berubah sama dengan referensi x86 (DIGEST `0d368754…`). Perbedaan terakhir (bendera `thread_local` di TLS +0x342C) berasal dari referensi yang tidak memetakan header PE, sehingga CRT melewatkan callback TLS `DLL_THREAD_ATTACH`; Windows selalu memetakan header, jadi referensi yang diperbaiki |
-| Fungsi gagal di-lift | 236 (naik dari 19 karena aturan `lea` membuka kode baru); trap bila tereksekusi, tidak ada yang dipalsukan |
+| Fungsi gagal di-lift | **10** (dari 236). 226 adalah tail call `jmp` mundur ke fungsi leaf tanpa `.pdata`; kini diterima bila target sejajar 16, didahului `int3`, dan di luar rentang `.pdata` lain. 10 sisanya melompat ke tengah fungsi lain (jalur dingin bersama); tetap trap bila tereksekusi, tidak ditebak |
 | ARM64 (Pad 6) | belum dijalankan: perangkat tidak terhubung |
 
 WinMain sendiri tetap berhenti di gerbang Steam (docs/STEAMWORKS.md).

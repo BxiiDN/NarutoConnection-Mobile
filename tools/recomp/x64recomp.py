@@ -417,6 +417,9 @@ class FuncLifter:
         if t < self.entry:
             if self.img.is_entry(t):
                 return False                     # tail call ke awal fungsi yang diketahui
+            rt2 = self.img.func_range(t)
+            if t % 16 == 0 and self.img.code(t - 1, 1)[0] == 0xCC and not (rt2 and rt2[0] < t < rt2[1]):
+                return False                     # tail call ke fungsi leaf (sejajar 16, setelah padding int3, di luar .pdata lain)
             raise LiftError(f"Lompatan mundur di fungsi leaf tanpa .pdata {self.entry:#x} -> {t:#x}")
         gap = self.img.code(self.entry, t - self.entry)
         if b'\xcc\xcc' in gap:
