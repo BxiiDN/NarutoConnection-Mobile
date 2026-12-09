@@ -33,6 +33,7 @@ compile_part() {  # $1 = part .c ; cache by content hash (plus header hash)
   echo "$o"
 }
 export -f compile_part; export OUT; export CF_STR="${CF[*]}"
+rc=1
 for it in $(seq 1 "${MAX_ITER:-400}"); do
     cat "$OUT/roots.txt" "$OUT/found_roots.txt" > "$OUT/all_roots.txt"
     /usr/bin/time -f "lift maxrss %M KB, %e s" "$PY" "$P/x64recomp.py" --partial --no-tables --split "$SPLIT" --stop 0x1406110d0 \

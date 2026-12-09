@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <functional>
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string>
