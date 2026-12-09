@@ -83,7 +83,8 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
     private fun format(j: JSONObject): String = buildString {
         append("FPS %.1f (cap %d)  frame avg %.1f / p99 %.1f / max %.1f ms\n".format(
             j.optDouble("fps"), j.optInt("fpsCap"), j.optDouble("frameMsAvg"), j.optDouble("frameMsP99"), j.optDouble("frameMsMax")))
-        append("internal %dx%d  skala %.2f  termal L%d\n".format(j.optInt("internalW"), j.optInt("internalH"), j.optDouble("renderScale"), j.optInt("thermalLevel")))
+        append("internal %dx%d  skala %.2f  termal L%d (%s)  status API %d  headroom %.2f\n".format(j.optInt("internalW"), j.optInt("internalH"),
+            j.optDouble("renderScale"), j.optInt("thermalLevel"), j.optString("thermalReason"), j.optInt("thermalStatus", -1), j.optDouble("headroom", -1.0)))
         append("CPU %.0f%%  RSS %.0f MiB  RAM bebas %.0f/%.0f MiB\n".format(j.optDouble("cpuPercent"), j.optDouble("rssMiB"), j.optDouble("memAvailMiB"), j.optDouble("memTotalMiB")))
         fun t(k: String) = j.optDouble(k, -1.0).let { if (it < 0) "-" else "%.1f°C".format(it) }
         append("suhu CPU ${t("cpuC")}  GPU ${t("gpuC")}  skin ${t("skinC")}  baterai ${t("batteryC")}\n")

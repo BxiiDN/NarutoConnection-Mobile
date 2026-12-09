@@ -22,6 +22,8 @@
 #include "engine/asset/ntp3.h"
 #include "engine/asset/nud.h"
 #include "engine/asset/skeleton.h"
+#include "engine/asset/anm.h"
+#include "engine/anim/animation.h"
 #include <cmath>
 #include "nscore/assets.h"
 
@@ -318,6 +320,63 @@ int main(int argc, char **argv) {
             for (int b = 15; b >= 0; --b)
                 printf("  %2d  %.4f  %.3f\n", b, pairs ? double(flips[o][b]) / pairs : 0.0, px ? double(ones[o][b]) / px : 0.0);
         }
+        return 0;
+    }
+    if (cmd == "anm") {
+        // Structural validation of nuccChunkAnm over the data: exact chunk consumption, unit quaternions,
+        // ascending frames, and bone-name match against the character's own skeleton (data/spc/<id>bod1.xfbin).
+        Vfs v; if (!mountAll(root, v)) return 1;
+        size_t max = argc > 4 ? strtoul(argv[4], nullptr, 0) : ~size_t(0), files = 0;
+        uint64_t chunks = 0, ok = 0, partial = 0, entries = 0, coordEntries = 0, matched = 0, withSkel = 0, rotKeys = 0, badNorm = 0, unordered = 0, unknown = 0;
+        double worst = 0;
+        std::map<std::string, size_t> why; std::map<int, uint64_t> fmts;
+        std::map<std::string, Skeleton> skelCache;
+        for (auto &p : v.list(argc > 3 ? argv[3] : "data/spc/")) {
+            if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
+            std::vector<uint8_t> out; std::string err; Xfbin x;
+            if (!v.read(p, out, err) || !parseXfbin(out, x, err)) continue;
+            auto anms = x.ofType("nuccChunkAnm");
+            if (anms.empty()) continue;
+            if (files++ >= max) break;
+            // Character skeleton: data/spc/<4 chars>bod1.xfbin
+            std::string base = p.substr(p.rfind('/') + 1), key = base.substr(0, 4);
+            Skeleton *sk = nullptr;
+            if (!skelCache.count(key)) {
+                Skeleton s2; std::vector<uint8_t> mo; Xfbin mx; std::string e2;
+                if (v.read("data/spc/" + key + "bod1.xfbin", mo, e2) && parseXfbin(mo, mx, e2))
+                    for (auto *cl : mx.ofType("nuccChunkClump")) { if (parseClump(mx, mo, *cl, s2, e2)) break; }
+                skelCache[key] = s2;
+            }
+            if (!skelCache[key].bones.empty()) sk = &skelCache[key];
+            for (auto *c : anms) {
+                ++chunks; AnmClip a;
+                if (!parseAnm(x, out, *c, a, err)) { why[err.substr(0, 40)]++; continue; }
+                ++ok; if (!a.complete) { ++partial; why["(parsial) " + a.stopReason.substr(0, 30)]++; } unknown += a.unknownTracks;
+                for (auto &e : a.entries) {
+                    ++entries;
+                    if (e.type != 1) continue;
+                    ++coordEntries;
+                    for (auto &t : e.tracks) {
+                        fmts[t.format] += t.keys.size();
+                        for (size_t k = 0; k < t.keys.size(); ++k) {
+                            if (k && t.keys[k].frame < t.keys[k - 1].frame) ++unordered;
+                            if (!t.rotation) continue;
+                            auto &q = t.keys[k].v;
+                            double nrm = std::sqrt(double(q[0]) * q[0] + double(q[1]) * q[1] + double(q[2]) * q[2] + double(q[3]) * q[3]);
+                            ++rotKeys; worst = std::max(worst, std::fabs(nrm - 1)); if (std::fabs(nrm - 1) > 1e-3) ++badNorm;
+                        }
+                    }
+                }
+                if (sk) { ++withSkel; Clip clip; matched += anmToClip(a, *sk, 30.0f, clip); }
+            }
+        }
+        printf("file %zu, chunk anm %llu, terurai %llu (lengkap %llu, parsial: berhenti di entri non-coord %llu), gagal %llu\n", files,
+               (unsigned long long)chunks, (unsigned long long)ok, (unsigned long long)(ok - partial), (unsigned long long)partial, (unsigned long long)(chunks - ok));
+        for (auto &w : why) printf("  gagal: %s  %zu\n", w.first.c_str(), w.second);
+        printf("entri %llu (coord %llu), track format tak dikenal %llu\n", (unsigned long long)entries, (unsigned long long)coordEntries, (unsigned long long)unknown);
+        printf("key rotasi %llu, |q|-1 > 1e-3: %llu, terburuk %.2e; frame tidak urut %llu\n", (unsigned long long)rotKeys, (unsigned long long)badNorm, worst, (unsigned long long)unordered);
+        printf("chunk dengan skeleton karakter %llu, entri coord cocok nama tulang %llu\n", (unsigned long long)withSkel, (unsigned long long)matched);
+        printf("key per format:"); for (auto &f : fmts) printf(" %d:%llu", f.first, (unsigned long long)f.second); puts("");
         return 0;
     }
     fprintf(stderr, "perintah tidak dikenal\n");

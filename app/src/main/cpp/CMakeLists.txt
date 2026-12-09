@@ -20,6 +20,7 @@ add_library(nscore SHARED
     engine/asset/ntp3.cpp
     engine/asset/nud.cpp
     engine/asset/skeleton.cpp
+    engine/asset/anm.cpp
     engine/anim/animation.cpp)
 target_include_directories(nscore PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(nscore PRIVATE -Wall -Wextra -Wno-missing-field-initializers -O2)

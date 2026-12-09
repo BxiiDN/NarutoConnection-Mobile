@@ -12,6 +12,7 @@
 #include "engine/asset/skeleton.h"
 #include "engine/asset/nud.h"
 #include "engine/anim/animation.h"
+#include "engine/asset/anm.h"
 #include <cmath>
 
 using namespace nsc;
@@ -231,8 +232,34 @@ static void test16bit() {
     if (o.size() == 4) CHECK(o[0] == 0x11 && o[1] == 0x22 && o[2] == 0x33 && o[3] == 0x44);
 }
 
+static void testAnmToClip() {
+    Skeleton sk; Bone a; a.name = "root"; sk.bones.push_back(a); Bone b; b.name = "arm"; b.parent = 0; sk.bones.push_back(b);
+    AnmClip ac; ac.frames = 30; ac.loop = true;
+    AnmEntry e; e.type = 1; e.boneName = "arm";
+    AnmTrack pos; pos.index = 0; pos.format = 6;
+    pos.keys = {{0, {0, 0, 0, 0}}, {15, {3, 0, 0, 0}}, {30, {6, 0, 0, 0}}};
+    AnmTrack rot; rot.index = 1; rot.format = 17; rot.rotation = true;
+    float z90[3] = {0, 0, 90}; Quat q = quatFromEulerZYXDeg(z90);
+    rot.keys = {{0, {0, 0, 0, 1}}, {30, {q.x, q.y, q.z, q.w}}};
+    AnmTrack op; op.index = 3; op.format = 15; op.keys = {{0, {1, 0, 0, 0}}};
+    e.tracks = {pos, rot, op};
+    AnmEntry unknownBone; unknownBone.type = 1; unknownBone.boneName = "not-in-skeleton"; unknownBone.tracks = {pos};
+    AnmEntry light; light.type = 4; light.tracks = {op};
+    ac.entries = {e, unknownBone, light};
+    Clip c;
+    CHECK(anmToClip(ac, sk, 30.0f, c) == 1);
+    CHECK(near(c.duration, 1.0f) && c.loop && c.tracks.size() == 2);   // opacity dropped
+    std::vector<BoneTRS> bind(2), pose;
+    sampleClip(c, 0.25f, bind, pose);
+    CHECK(near(pose[1].t[0], 1.5f));                                   // frame 7.5 of 0->15 = 3 * 0.5
+    sampleClip(c, 0.5f, bind, pose);
+    float z45[3] = {0, 0, 45}; Quat h = quatFromEulerZYXDeg(z45);
+    CHECK(near(std::fabs(pose[1].r.x * h.x + pose[1].r.y * h.y + pose[1].r.z * h.z + pose[1].r.w * h.w), 1.f));
+    CHECK(near(pose[0].t[0], 0));                                      // root untouched
+}
+
 int main() {
-    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton(); testNudSkinnedType1(); testAnimation(); test16bit();
+    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton(); testNudSkinnedType1(); testAnimation(); test16bit(); testAnmToClip();
     printf("engine asset tests: %s (%d gagal)\n", fails ? "GAGAL" : "LULUS", fails);
     return fails ? 1 : 0;
 }

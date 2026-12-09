@@ -157,7 +157,8 @@ Runtime *g_rt = nullptr;
 
 void renderLoop(Runtime *rt) {
     Renderer r; Scene sc; ANativeWindow *cur = nullptr;
-    FrameStats fs(240); SystemSampler sampler; SystemSample sys; ThermalGovernor gov;
+    FrameStats fs(240); SystemSampler sampler; SystemSample sys; ThermalGovernor gov; AndroidThermal athermal;
+    double lastHeadroom = -1; int lastStatus = -1;
     double last = nowS(), lastDiag = 0, animT = 0; int appliedLevel = 0;
     RenderSettings active = rt->user;
     std::string err;
@@ -227,8 +228,13 @@ void renderLoop(Runtime *rt) {
         if (t - lastDiag >= 0.5) {
             lastDiag = t;
             sampler.sample(sys, t);
-            double hot = std::max(sys.skinMaxC, std::max(sys.cpuMaxC, sys.gpuMaxC));
-            int level = rt->thermalAuto ? gov.update(hot, t) : 0;
+            ThermalInputs ti;
+            ti.cpuC = sys.cpuMaxC; ti.gpuC = sys.gpuMaxC; ti.skinC = sys.skinMaxC; ti.batteryC = sys.batteryC;
+            ti.status = athermal.status();
+            ti.headroom = athermal.headroom(10);   // 10 s forecast; NaN (-1) if polled faster than the platform allows
+            if (ti.headroom >= 0) lastHeadroom = ti.headroom;
+            lastStatus = ti.status;
+            int level = rt->thermalAuto ? gov.update(ti, t) : 0;
             if (level != appliedLevel) {
                 RenderSettings ns = rt->user;
                 ns.fpsCap = gov.fpsCap(rt->user.fpsCap); ns.renderScale = gov.renderScale(rt->user.renderScale);
@@ -237,9 +243,9 @@ void renderLoop(Runtime *rt) {
             std::string j = toJson(sys, fs, active.fpsCap, active.renderScale, appliedLevel);
             char extra[512];
             snprintf(extra, sizeof extra, ",\"internalW\":%u,\"internalH\":%u,\"frames\":%llu,\"audio\":%s,\"audioFrames\":%llu,"
-                     "\"cacheBudgetMiB\":%llu,\"workers\":%u}", iw, ih, (unsigned long long)r.framesRendered(),
+                     "\"cacheBudgetMiB\":%llu,\"workers\":%u,\"thermalReason\":\"%s\",\"thermalStatus\":%d,\"headroom\":%.2f}", iw, ih, (unsigned long long)r.framesRendered(),
                      rt->audio.running() ? "true" : "false", (unsigned long long)rt->mixer.framesRendered(),
-                     (unsigned long long)(rt->cache ? assetBudgetForRam(sys.memTotalBytes) >> 20 : 0), rt->pool ? rt->pool->workers() : 0u);
+                     (unsigned long long)(rt->cache ? assetBudgetForRam(sys.memTotalBytes) >> 20 : 0), rt->pool ? rt->pool->workers() : 0u, gov.reason(), lastStatus, lastHeadroom);
             j.pop_back(); j += extra;
             std::lock_guard<std::mutex> l(rt->m);
             rt->diag = j;

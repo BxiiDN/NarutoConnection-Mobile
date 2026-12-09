@@ -65,16 +65,26 @@ static void testSampler(const std::string &root) {
 
 static void testThermal() {
     ThermalGovernor g;
-    CHECK(g.update(40, 0) == 0 && g.fpsCap(60) == 60 && g.renderScale(1.0f) == 1.0f);
-    CHECK(g.update(47, 20) == 1 && g.fpsCap(60) == 30 && g.fpsCap(30) == 30);
-    CHECK(g.update(53, 25) == 1);                  // dwell: no change within 10 s
-    CHECK(g.update(53, 31) == 2 && g.renderScale(0.8f) == 0.8f * 0.75f);
-    CHECK(g.update(50, 45) == 2);                  // 50 >= 52-4: stays (hysteresis)
-    CHECK(g.update(47, 46) == 1);                  // 15 s after the last change; 47 < 52-4 but >= 46 -> level 1
-    ThermalGovernor h; h.update(47, 0);
-    CHECK(h.update(43, 20) == 1);                  // 43 >= 46-4
-    CHECK(h.update(41, 40) == 0);
-    CHECK(h.update(-1, 100) == 0);                 // no sensor: unchanged
+    auto in = [](double cpu, double gpu, double skin, double bat = -1, double head = -1, int st = -1) {
+        ThermalInputs t; t.cpuC = cpu; t.gpuC = gpu; t.skinC = skin; t.batteryC = bat; t.headroom = head; t.status = st; return t;
+    };
+    // A hot CPU junction alone (75 C) is normal; the same number on skin is not.
+    CHECK(g.update(in(75, 60, 35), 0) == 0 && g.fpsCap(60) == 60);
+    CHECK(g.update(in(60, 60, 43), 1) == 1 && std::string(g.reason()) == "skin" && g.fpsCap(60) == 30);
+    CHECK(g.update(in(60, 89, 43), 2) == 2 && std::string(g.reason()) == "gpu" && g.renderScale(0.8f) == 0.8f * 0.75f);
+    // Lowering needs the dwell time and hysteresis.
+    CHECK(g.update(in(60, 60, 41), 5) == 2);           // dwell not reached
+    CHECK(g.update(in(60, 60, 41), 13) == 1);          // skin 41 is inside 42-2 band -> 1
+    CHECK(g.update(in(60, 60, 39.5), 30) == 0);
+    // Android Thermal API: headroom and status take part; no sensors at all -> stays 0.
+    ThermalGovernor h;
+    CHECK(h.update(in(-1, -1, -1), 0) == 0);
+    CHECK(h.update(in(-1, -1, -1, -1, 0.85), 1) == 1 && std::string(h.reason()) == "headroom");
+    CHECK(h.update(in(-1, -1, -1, -1, 0.5, 3), 2) == 2 && std::string(h.reason()) == "status");   // SEVERE
+    CHECK(h.update(in(-1, -1, -1, -1, 0.5, 1), 20) == 0);
+    // Battery limit.
+    ThermalGovernor b;
+    CHECK(b.update(in(50, 50, 38, 44.5), 0) == 2 && std::string(b.reason()) == "battery");
 }
 
 static void testJobsAndCache() {

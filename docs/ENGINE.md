@@ -45,10 +45,15 @@ cache shader. Opsi lain (AA, bayangan, bloom, dst.) tetap terkunci.
    track keyframe TRS (lerp / slerp / step, loop), palet skin (world × invers bind). Renderer: atribut tulang/bobot
    per verteks, palet tulang di storage buffer (8.192 matriks per frame), skinning di vertex shader. Diuji dengan
    batang dua tulang prosedural (self-test renderer, lavapipe). Belum: decoding track `nuccChunkAnm` ke `Clip`.
-2. `nuccChunkAnm` (header terbukti 39/39 di `1firbod1c.xfbin`): +0 panjang (frame×100), +4 100, +8 u16 jumlah track,
-   +10 u16 loop, +12 u16 jumlah clump, +14 u16, +16 u32 jumlah coord; lalu per clump: u32 indeks clump, u16 jumlah
-   tulang, u16 jumlah model, kemudian id relatif halaman (semua menunjuk chunk yang ada). Track keyframe dimulai
-   setelah tabel ini; belum didekode.
+2. `nuccChunkAnm` (`engine/asset/anm`): header, tabel clump, pasangan coord (induk, anak), lalu entri
+   (u16 clump, u16 coord, u16 tipe, u16 jumlah track) dengan header track (indeks, format, jumlah key, ukuran) dan
+   data per track yang dipadatkan ke 4 byte. Slot: 0 posisi, 1 rotasi, 2 skala, 3 opasitas. Format terdekode:
+   5/6 vec3 (konstan/berkey), 8 Euler derajat, 10 kuaternion berkey, 11/12 float, 15 s16 per frame,
+   16 vec3 Q12 per frame, 17 kuaternion Q14 per frame. Entri non-coord (kamera/lampu/material) belum dipahami:
+   chunk berhenti di sana dan hanya entri coord sebelumnya yang dipakai (ditandai parsial).
+   Seluruh `data/spc` (1.712 file): 30.092/30.252 chunk terurai (16.757 lengkap, 13.335 parsial), 160 gagal;
+   55,4 juta key rotasi, 0,002% bukan kuaternion satuan (dibuang saat konversi); 1,6 juta entri coord cocok nama
+   tulang skeleton karakternya. `anmToClip` mengubahnya ke `Clip` engine (30 FPS).
 2. Pengikatan material → tekstur (`nuccChunkMaterial`), format NUT 6/7, urutan byte RGB565 (baru ukuran yang terverifikasi).
 3. Penampil arena di perangkat (SurfaceView + swapchain) setelah poin 1–2 terverifikasi.
 4. Animasi `nuccChunkAnm`, kamera, collision (`nuccChunkModelHit`), lalu logika pertarungan, chakra, ninjutsu,
@@ -67,7 +72,7 @@ kolom dua tulang); tidak memuat aset game.
 |---|---|---|
 | `android_runtime` | thread render pada `ANativeWindow`, siklus surface (buat/ubah ukuran/hancur), pause/resume, JNI | build CI; perangkat belum |
 | `diagnostics` | FPS, frame time rata-rata/p99/maks, CPU % proses, RSS, RAM sistem, zona termal, GPU busy/clock kgsl | host (pohon /proc & /sys palsu) |
-| `thermal` | governor: ≥46 °C → 30 FPS, ≥52 °C → 30 FPS + skala render ×0,75; histeresis 4 °C, jeda minimal 10 s | host |
+| `thermal` | governor per jenis sensor (CPU 82/92, GPU 78/88, skin 42/46, baterai 41/44 °C) + Android Thermal API (status ≥ MODERATE/SEVERE, headroom ≥ 0,80/0,95); naik seketika, turun setelah histeresis dan 10 s | host |
 | `jobs` | pool worker (maks 4, menyisakan inti untuk render+audio) + cache aset LRU (20% RAM, 256 MiB–1,5 GiB) | host (ASan/UBSan) |
 | `audio` | mixer float stereo 48 kHz (voice, loop, gain, clamp) + stream AAudio low-latency | mixer host; AAudio perangkat belum |
 | `input` | sentuhan (drag, pinch), sumbu & tombol gamepad, snapshot per frame | host |
