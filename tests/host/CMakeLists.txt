@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.18)
+project(nscore_host_tests CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(NSCORE ${CMAKE_CURRENT_SOURCE_DIR}/../../app/src/main/cpp/nscore)
+add_executable(test_nscore test_nscore.cpp
+    ${NSCORE}/io.cpp ${NSCORE}/pe.cpp ${NSCORE}/elf.cpp ${NSCORE}/cpk.cpp ${NSCORE}/assets.cpp)
+target_include_directories(test_nscore PRIVATE ${NSCORE})
+target_compile_options(test_nscore PRIVATE -Wall -Wextra -fsanitize=address,undefined -g)
+target_link_options(test_nscore PRIVATE -fsanitize=address,undefined)

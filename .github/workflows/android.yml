@@ -1,0 +1,102 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Resource monitor (RAM / disk)
+        run: |
+          mkdir -p ci-out
+          ( while true; do echo "$(date +%s) $(free -m | awk 'NR==2{print $3}') $(df -m . | awk 'NR==2{print $4}')" >> ci-out/resources.log; sleep 5; done ) &
+          echo "time used_mb disk_free_mb" > ci-out/resources_header.txt
+
+      - name: Host tests (nscore parsers, ASan/UBSan)
+        run: |
+          python3 tests/host/make_fixtures.py /tmp/fx
+          cmake -S tests/host -B /tmp/hostbuild -DCMAKE_BUILD_TYPE=Debug
+          cmake --build /tmp/hostbuild -j 1
+          /tmp/hostbuild/test_nscore /tmp/fx 2>&1 | tee ci-out/host-tests.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;${NDK_VERSION}" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Build release APK (1 native job first, as on the 8 GB laptop)
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace assembleRelease \
+            -Pnsc.versionCode=${{ github.run_number }} \
+            -Pnsc.versionName=0.1.${{ github.run_number }}-audit \
+            -Pnsc.ndkJobs=1 2>&1 | tee ci-out/build.log
+
+      - name: Collect outputs
+        if: success()
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/NarutoConnection-0.1.${{ github.run_number }}-arm64.apk
+          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
+          unzip -l dist/*.apk | grep -E 'lib/arm64-v8a/' | tee ci-out/native-libs.txt
+          ls -la dist
+
+      - name: Resource summary
+        if: always()
+        run: |
+          awk 'NR>0{ if($2>m) m=$2; if(d==""||$3<d) d=$3 } END{ print "peak_used_ram_mb=" m "  min_free_disk_mb=" d }' ci-out/resources.log | tee ci-out/resource-summary.txt
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: NarutoConnection-apk
+          path: dist/
+
+      - name: Publish pre-release
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: NarutoConnection Mobile 0.1.${{ github.run_number }} (audit launcher)
+          prerelease: true
+          body_path: docs/RELEASE_NOTES.md
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+
+      - name: Push CI logs to branch ci-logs
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          set +e
+          tmp=$(mktemp -d)
+          cp -r ci-out/. "$tmp/"
+          echo "${{ github.sha }} run ${{ github.run_number }} ${{ job.status }}" > "$tmp/RUN.txt"
+          cd "$tmp"
+          git init -q && git checkout -q -b ci-logs
+          git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"
+          git add -A && git commit -q -m "CI logs run ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-logs
