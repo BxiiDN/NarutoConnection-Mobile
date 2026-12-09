@@ -263,7 +263,7 @@ dipetakan read-only di ImageBase; target `lea` setelah `int3`, atau setelah `ret
 | Rekompilasi (host x86-64) | **exit 0, mencapai WinMain** setelah 21.705 initializer `__xc` |
 | Kesetaraan state | **IDENTIK**: 542/542 halaman berubah sama dengan referensi x86 (DIGEST `0d368754…`). Perbedaan terakhir (bendera `thread_local` di TLS +0x342C) berasal dari referensi yang tidak memetakan header PE, sehingga CRT melewatkan callback TLS `DLL_THREAD_ATTACH`; Windows selalu memetakan header, jadi referensi yang diperbaiki |
 | Fungsi gagal di-lift | **0** (dari 236). Tail call `jmp` mundur ke fungsi leaf tanpa `.pdata` diterima bila target tepat setelah `int3`/`ret`, sejajar 4, dan di luar `.pdata` lain. Lompatan bersyarat (`jcc`) ke awal fungsi lain kini menjadi tail call bersyarat, bukan label internal (sebelumnya badan fungsi tujuan ikut tersalin; 3.000 instruksi duplikat hilang). State tetap IDENTIK |
-| ARM64 (Pad 6) | belum dijalankan: perangkat tidak terhubung |
+| ARM64 (Pad 6) | **IDENTIK** (10 Des 2026): `init/run_start_device.sh 999999` mengompilasi silang 57 part (NDK r27, `-O0`, 61 s, biner 61 MB), membaca `NSUNSC.exe` pengguna dari `/storage/emulated/0/NSConnection`, menjalankan 21.705 initializer sampai WinMain dalam ±1 s, exit 0. 542/542 halaman berubah sama dengan referensi x86, DIGEST `0d368754b1c650b1…`. Dispatch tidak langsung 47.585 kali |
 
 WinMain sendiri tetap berhenti di gerbang Steam (docs/STEAMWORKS.md).
 
