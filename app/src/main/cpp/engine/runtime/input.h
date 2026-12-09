@@ -26,6 +26,7 @@ public:
 private:
     std::mutex m_;
     InputSnapshot s_;
+    uint32_t latched_ = 0;   // buttons pressed since the last take(): a tap shorter than a frame is still seen once
     float lastX_ = 0, lastY_ = 0, lastDist_ = 0;
     int lastCount_ = 0;
 };

@@ -23,11 +23,13 @@ void InputState::axis(int i, float v) { if (i >= 0 && i < 8) { std::lock_guard<s
 void InputState::button(int bit, bool down) {
     if (bit < 0 || bit > 31) return;
     std::lock_guard<std::mutex> l(m_);
-    if (down) s_.buttons |= 1u << bit; else s_.buttons &= ~(1u << bit);
+    if (down) { s_.buttons |= 1u << bit; latched_ |= 1u << bit; } else s_.buttons &= ~(1u << bit);
 }
 InputSnapshot InputState::take() {
     std::lock_guard<std::mutex> l(m_);
     InputSnapshot r = s_;
+    r.buttons |= latched_;
+    latched_ = 0;
     s_.dragDx = s_.dragDy = s_.pinch = 0;
     return r;
 }

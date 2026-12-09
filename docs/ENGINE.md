@@ -4,7 +4,7 @@ Jalur ini **tidak** menjalankan kode `NSUNSC.exe`. Mesin membaca file game asli 
 `/storage/emulated/0/NSConnection` (SAF, tanpa salinan) dan merender dengan Vulkan. Tidak ada aset game di repo/APK.
 
 Status jujur: tidak ada gameplay game ini, dan itu di luar batas proyek (lihat *Batas proyek*). Yang ada: lapisan
-aset terverifikasi, renderer Vulkan, runtime Android, dan mode duel generik engine. Belum ada hasil dari Pad 6.
+aset terverifikasi, renderer Vulkan, runtime Android, dan mode duel generik engine. Hasil Pad 6 pertama: lihat *Hasil perangkat*.
 
 ## Lapisan aset (`app/src/main/cpp/engine/asset`)
 
@@ -75,7 +75,26 @@ CI menjalankan uji ini juga di bawah Khronos validation layer; error validasi me
 
 **Uji mandiri** (`selftest.cpp`, konten prosedural saja): letterbox 16:10, uji depth, render scale nyata, BC1 native
 vs CPU, mip skip, pacing FPS, cache pipeline, fitur di tabel atas. Hasil lavapipe (host): LULUS, 0 error validasi.
-Di perangkat: Grafis → *Uji renderer*. **Belum dijalankan di Pad 6.**
+Di perangkat: Grafis → *Uji renderer*. Pad 6 (driver Qualcomm bawaan, 10 Des 2026): **LULUS**.
+
+## Hasil perangkat (Xiaomi Pad 6, Android 17, Adreno 650, driver Qualcomm bawaan, 10 Des 2026)
+
+Dijalankan lewat adb (input sintetis `input tap/swipe`), bukan dengan tangan. Turnip belum diuji.
+
+| Uji | Hasil |
+|---|---|
+| Uji renderer (Grafis) | LULUS; 60 FPS cap, tanpa batas 2572 FPS pada target uji kecil, cache pipeline 64 KB |
+| Runtime engine | 2880×1763, internal 2115×1322 (skala 0,75), **59,6 FPS**, p99 frame 34–40 ms, termal L0 selama ±5 menit |
+| Cek komponen runtime | **17/21**. Belum: overlay mod, aset pengguna (butuh file pengguna), block, skill (bergantung situasi duel) |
+
+Bug yang hanya muncul di perangkat dan sudah diperbaiki:
+- **Adegan terputar 90°.** Panel Pad 6 aslinya potret (1800×2880); aplikasi landscape menerima
+  `currentTransform = ROTATE_90` (0x2). Swapchain meneruskannya sebagai `preTransform` padahal keluaran hanya di-blit
+  (tidak bisa memutar). Sekarang memakai IDENTITY bila didukung (kompositor yang memutar); transform dicatat di log.
+- **Tombol sentuh singkat hilang.** `input tap` (dan ketukan cepat) bisa turun-naik di dalam satu frame, sehingga
+  Mode tidak pernah berganti. Tombol yang ditekan sejak snapshot terakhir kini di-latch satu frame.
+- **Isi bar HP/energi tak terlihat.** Isi digeser ke `up × right`, yang menjauhi kamera, jadi tertutup latar hitam.
+- **Rintangan menutupi duel.** Rintangan yang memotong garis kamera → petarung kini digambar transparan.
 
 Pengaturan launcher yang dipakai renderer: render scale, batas FPS, kualitas tekstur, rasio 16:10, bayangan (mati /
 rendah / sedang / tinggi), FXAA, bloom, kepadatan efek, cache shader. Motion blur dan anisotropi tetap terkunci.

@@ -65,6 +65,20 @@ struct Scene {
     bool ready = false;
 };
 
+// Segment a->b against an axis-aligned box (slab test).
+static bool segmentHitsBox(const float a[3], const float b[3], const float mn[3], const float mx[3]) {
+    float t0 = 0, t1 = 1;
+    for (int k = 0; k < 3; ++k) {
+        float d = b[k] - a[k];
+        if (std::fabs(d) < 1e-6f) { if (a[k] < mn[k] || a[k] > mx[k]) return false; continue; }
+        float u = (mn[k] - a[k]) / d, v = (mx[k] - a[k]) / d;
+        if (u > v) std::swap(u, v);
+        t0 = std::max(t0, u); t1 = std::min(t1, v);
+        if (t0 > t1) return false;
+    }
+    return true;
+}
+
 // Unit quad in the XY plane (normal +Z), centred, for bars and billboards.
 void addQuad(std::vector<Vertex> &v, std::vector<uint32_t> &idx) {
     float p[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
@@ -281,6 +295,7 @@ void renderLoop(Runtime *rt) {
     Material emissive; emissive.unlit = true; emissive.emissive = 2.5f; emissive.blend = BlendMode::Opaque; emissive.castShadow = false;
     Material bar; bar.unlit = true; bar.blend = BlendMode::Opaque; bar.castShadow = false; bar.receiveShadow = false;
     Material shiny; shiny.specular = 0.6f; shiny.shininess = 48;
+    Material fade; fade.blend = BlendMode::Blend; fade.castShadow = true;   // obstacles between the fight camera and a fighter
     sc.pos[0] = float(rt->save.num("explore.x", sc.pos[0])); sc.pos[2] = float(rt->save.num("explore.z", sc.pos[2]));
     sc.yaw = float(rt->save.num("camera.yaw", sc.yaw)); sc.pitch = float(rt->save.num("camera.pitch", sc.pitch));
     sc.dist = float(rt->save.num("camera.dist", sc.dist));
@@ -305,7 +320,7 @@ void renderLoop(Runtime *rt) {
                     if (rt->window) {
                         if (r.init(rt->gipa, rt->window, rt->winW, rt->winH, active, rt->cachePath, err) && buildScene(r, sc, err)) {
                             cur = rt->window; rt->status = "berjalan: " + r.device().name + " / " + r.device().driver;
-                            LOGI("renderer siap %ux%u internal %ux%u", rt->winW, rt->winH, r.internalWidth(), r.internalHeight());
+                            LOGI("renderer siap %ux%u internal %ux%u transform permukaan 0x%x", rt->winW, rt->winH, r.internalWidth(), r.internalHeight(), r.surfaceTransform());
                             // User props (own licensed files): up to 3 OBJ from <assets>/models.
                             if (rt->assets) {
                                 auto objs = rt->assets->list({".obj"});
@@ -342,7 +357,16 @@ void renderLoop(Runtime *rt) {
         DrawItem g{&sc.ground, &sc.checker, {}, {1, 1, 1, 1}}; mat4Identity(g.model); items.push_back(g);
         const auto &boxes = mode == 1 ? arena.obstacles : sc.pillars;
         for (auto &b : boxes) {
-            DrawItem d{&sc.box, &sc.grey, {}, {1, 1, 1, 1}}; mat4Identity(d.model);
+            // Fight camera: an obstacle that cuts the line from the camera to either fighter is drawn
+            // translucent so it cannot hide the duel (uses the previous frame's camera, one frame late).
+            bool occludes = false;
+            if (mode == 1 && match)
+                for (int k = 0; k < 2 && !occludes; ++k) {
+                    const float *fp = match->fighter(k).pos;
+                    float tgt[3] = {fp[0], fp[1] + 1.0f, fp[2]};
+                    occludes = segmentHitsBox(fcam.eye, tgt, b.min, b.max);
+                }
+            DrawItem d{&sc.box, &sc.grey, {}, {1, 1, 1, occludes ? 0.3f : 1.0f}, -1, occludes ? &fade : nullptr}; mat4Identity(d.model);
             for (int k = 0; k < 3; ++k) { d.model[k * 5] = b.max[k] - b.min[k]; d.model[12 + k] = 0.5f * (b.max[k] + b.min[k]); }
             items.push_back(d);
         }
@@ -380,7 +404,7 @@ void renderLoop(Runtime *rt) {
                     d->model[k] = right[k] * wdt; d->model[4 + k] = upv[k] * h;
                     float fwd = upv[(k + 1) % 3] * right[(k + 2) % 3] - upv[(k + 2) % 3] * right[(k + 1) % 3];
                     d->model[8 + k] = fwd;
-                    d->model[12 + k] = p[k] + right[k] * off + (isFg ? fwd * 0.01f : 0);
+                    d->model[12 + k] = p[k] + right[k] * off - (isFg ? fwd * 0.02f : 0);   // fwd = up x right points away from the camera: the fill goes in front
                 }
                 if (wdt > 0.001f) items.push_back(*d);
             }

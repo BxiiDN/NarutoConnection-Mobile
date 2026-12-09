@@ -122,6 +122,7 @@ public:
     // Scene viewport (inside the output, after letterbox) and internal target size.
     void sceneRect(int32_t &x, int32_t &y, uint32_t &w, uint32_t &h) const;
     uint32_t internalWidth() const { return sceneW_; }
+    uint32_t surfaceTransform() const { return surfaceTransform_; }
     uint32_t internalHeight() const { return sceneH_; }
     uint64_t framesRendered() const { return frames_; }
     const GpuTexture &whiteTexture() const { return white_; }
@@ -163,6 +164,7 @@ private:
     std::vector<VkImage> outImages_;
     VkImage offImage_ = VK_NULL_HANDLE; VkDeviceMemory offMem_ = VK_NULL_HANDLE;
     VkFormat outFormat_ = VK_FORMAT_R8G8B8A8_UNORM;
+    uint32_t surfaceTransform_ = 1;   // VkSurfaceTransformFlagBitsKHR reported by the surface (diagnostics)
     uint32_t outW_ = 0, outH_ = 0, sceneW_ = 0, sceneH_ = 0;
     VkImage colorImg_ = VK_NULL_HANDLE, depthImg_ = VK_NULL_HANDLE;
     VkDeviceMemory colorMem_ = VK_NULL_HANDLE, depthMem_ = VK_NULL_HANDLE;

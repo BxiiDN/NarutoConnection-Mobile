@@ -193,7 +193,13 @@ bool Renderer::createOutput(std::string &err) {
     sc.imageFormat = chosen.format; sc.imageColorSpace = chosen.colorSpace;
     sc.imageExtent = {outW_, outH_}; sc.imageArrayLayers = 1;
     sc.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    sc.preTransform = caps.currentTransform;
+    // The output is a plain blit, which cannot rotate. On a device whose panel is natively portrait
+    // (Xiaomi Pad 6: 1800x2880) a landscape app gets currentTransform = ROTATE_90/270; passing that
+    // through as preTransform without rotating the image shows the scene turned by 90 degrees.
+    // IDENTITY makes the compositor rotate, which is correct for the blit path.
+    sc.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+                                                                                         : caps.currentTransform;
+    surfaceTransform_ = uint32_t(caps.currentTransform);
     sc.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) ? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     sc.presentMode = VK_PRESENT_MODE_FIFO_KHR;  // vsync; FPS cap below that is done by pace()
     sc.clipped = VK_TRUE;
