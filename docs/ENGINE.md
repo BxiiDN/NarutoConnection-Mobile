@@ -40,8 +40,9 @@ cache shader. Opsi lain (AA, bayangan, bloom, dst.) tetap terkunci.
 
 ## Belum ada (urutan kerja berikutnya)
 
-1. Skinning: 44% dari 13,5 juta verteks skinned berada di luar bola batas pada pose bind. Kemungkinan id tulang
-   NUD mengacu ke daftar tulang per model (di prefiks `nuccChunkModel`), bukan langsung ke clump. Belum terbukti.
+1. Skinning: id tulang verteks NUD paling cocok sebagai indeks langsung ke tulang clump. Pada 41 file model,
+   median jarak verteks ke posisi tulang berbobot terbesar 111 unit, sedangkan kontrol (indeks digeser +7 / dibalik)
+   ~1.400 unit. Belum tuntas: 19% id melewati jumlah tulang clump, dan urutan rotasi Euler belum terbukti.
 2. Pengikatan material → tekstur (`nuccChunkMaterial`), format NUT 6/7, urutan byte RGB565 (baru ukuran yang terverifikasi).
 3. Penampil arena di perangkat (SurfaceView + swapchain) setelah poin 1–2 terverifikasi.
 4. Animasi `nuccChunkAnm`, kamera, collision (`nuccChunkModelHit`), lalu logika pertarungan, chakra, ninjutsu,

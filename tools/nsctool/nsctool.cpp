@@ -214,6 +214,7 @@ int main(int argc, char **argv) {
         size_t max = argc > 4 ? strtoul(argv[4], nullptr, 0) : ~size_t(0), files = 0, clumps = 0, bones = 0, clumpFail = 0;
         uint64_t verts = 0, rawOut = 0, outBy[6] = {0}, badBind = 0, skinned = 0, skinnedOut = 0;
         std::map<std::string, size_t> why;
+        std::vector<float> dDirect, dShift, dRev;
         for (auto &p : v.list(argc > 3 ? argv[3] : "bod1.xfbin")) {
             if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
             if (files++ >= max) break;
@@ -238,7 +239,17 @@ int main(int argc, char **argv) {
                     for (size_t ps = 0; ps < m.polysets.size(); ++ps) {
                         int bind = m.singleBind[ps];
                         for (auto &P : m.polysets[ps]) {
-                            if (P.boneType) { for (auto &V : P.vertices) { ++skinned; skinnedOut += outside(V.pos); } continue; }
+                            if (P.boneType) {
+                                for (auto &V : P.vertices) {
+                                    ++skinned; skinnedOut += outside(V.pos);
+                                    int k = 0; for (int j = 1; j < 4; ++j) if (V.weights[j] > V.weights[k]) k = j;
+                                    size_t bi = V.boneIds[k], nb = sk.bones.size();
+                                    if (bi >= nb) { ++badBind; continue; }
+                                    auto dist = [&](size_t b) { const auto &M = W[0][b]; float dx = V.pos[0] - M[12], dy = V.pos[1] - M[13], dz = V.pos[2] - M[14]; return std::sqrt(dx * dx + dy * dy + dz * dz); };
+                                    dDirect.push_back(dist(bi)); dShift.push_back(dist((bi + 7) % nb)); dRev.push_back(dist(nb - 1 - bi));
+                                }
+                                continue;
+                            }
                             if (bind < 0) continue;
                             if (size_t(bind) >= sk.bones.size()) { badBind += P.vertices.size(); continue; }
                             for (auto &V : P.vertices) {
@@ -255,6 +266,52 @@ int main(int argc, char **argv) {
         for (int o = 0; o < 6; ++o) printf("  setelah transform %s: %llu (%.2f%%)\n", eulerName(EulerOrder(o)), (unsigned long long)outBy[o], verts ? 100.0 * outBy[o] / verts : 0.0);
         printf("verteks skinned %llu: di luar bola %llu; bind di luar rentang tulang %llu\n", (unsigned long long)skinned, (unsigned long long)skinnedOut, (unsigned long long)badBind);
         for (auto &w : why) printf("  gagal clump: %s %zu\n", w.first.c_str(), w.second);
+        auto med = [](std::vector<float> &v) { if (v.empty()) return 0.0f; std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end()); return v[v.size() / 2]; };
+        printf("jarak verteks skinned ke posisi tulang berbobot terbesar (median): indeks langsung %.3f | kontrol geser+7 %.3f | kontrol dibalik %.3f\n",
+               double(med(dDirect)), double(med(dShift)), double(med(dRev)));
+        return 0;
+    }
+    if (cmd == "bitprofile") {
+        // Per-bit flip rate between horizontally adjacent 16-bit texels of one raw NUT format, for both byte
+        // orders. Within a colour channel the MSB flips least and the LSB most, so a channel boundary is a drop
+        // in flip rate from bit k to bit k+1 (reading from LSB upward the rate falls inside a channel).
+        Vfs v; if (!mountAll(root, v)) return 1;
+        int want = atoi(argv[3]); size_t texN = 0;
+        uint64_t flips[2][16] = {{0}}, pairs = 0, ones[2][16] = {{0}}, px = 0;
+        for (auto &p : v.list(".xfbin")) {
+            if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
+            std::vector<uint8_t> out; std::string err; Xfbin x;
+            if (!v.read(p, out, err) || !parseXfbin(out, x, err)) continue;
+            for (auto *c : x.ofType("nuccChunkTexture")) {
+                std::vector<NutTexture> ts;
+                if (!parseTextureChunk(out.data(), out.size(), c->dataOffset, c->dataSize, ts, err)) continue;
+                for (auto &t : ts) {
+                    if (t.rawFormat != want || t.mipSizes.empty() || t.mipSizes[0] < uint64_t(t.width) * t.height * 2) continue;
+                    if (t.dataOffset + uint64_t(t.width) * t.height * 2 > out.size()) continue;
+                    ++texN;
+                    const uint8_t *d = out.data() + t.dataOffset;
+                    for (uint32_t y = 0; y < t.height; ++y)
+                        for (uint32_t xx = 0; xx < t.width; ++xx) {
+                            const uint8_t *q = d + (uint64_t(y) * t.width + xx) * 2;
+                            uint16_t w[2] = {uint16_t(q[0] << 8 | q[1]), uint16_t(q[1] << 8 | q[0])};  // BE, LE
+                            ++px;
+                            for (int o = 0; o < 2; ++o) for (int b = 0; b < 16; ++b) ones[o][b] += (w[o] >> b) & 1;
+                            if (xx + 1 < t.width) {
+                                const uint8_t *r = q + 2;
+                                uint16_t u[2] = {uint16_t(r[0] << 8 | r[1]), uint16_t(r[1] << 8 | r[0])};
+                                ++pairs;
+                                for (int o = 0; o < 2; ++o) for (int b = 0; b < 16; ++b) flips[o][b] += ((w[o] ^ u[o]) >> b) & 1;
+                            }
+                        }
+                }
+            }
+        }
+        printf("format %d: %zu tekstur, %llu piksel\n", want, texN, (unsigned long long)px);
+        for (int o = 0; o < 2; ++o) {
+            printf("%s  bit: laju flip / proporsi 1\n", o ? "LE" : "BE");
+            for (int b = 15; b >= 0; --b)
+                printf("  %2d  %.4f  %.3f\n", b, pairs ? double(flips[o][b]) / pairs : 0.0, px ? double(ones[o][b]) / px : 0.0);
+        }
         return 0;
     }
     fprintf(stderr, "perintah tidak dikenal\n");
