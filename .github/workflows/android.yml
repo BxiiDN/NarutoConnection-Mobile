@@ -145,7 +145,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: NarutoConnection Mobile 0.1.${{ github.run_number }} (engine assets + renderer self-test)
+          name: NarutoConnection Mobile 0.1.${{ github.run_number }} (launcher + runtime engine, belum bisa main)
           prerelease: true
           body_path: docs/RELEASE_NOTES.md
           files: |
