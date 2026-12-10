@@ -37,6 +37,8 @@ typedef struct {
 static void teb_setup(const side_t *s) {
     uint64_t v;
     v = G_TEB; s->wr(G_TEB + 0x30, &v, 8);
+    v = G_STACK_HI; s->wr(G_TEB + 0x08, &v, 8);          /* NT_TIB.StackBase  */
+    v = G_STACK_LO; s->wr(G_TEB + 0x10, &v, 8);          /* NT_TIB.StackLimit (seluruh stack sudah di-commit) */
     v = G_TLSARRAY; s->wr(G_TEB + 0x58, &v, 8);
     v = G_TLSBLOCK; s->wr(G_TLSARRAY, &v, 8);            /* indeks TLS exe = 0 (nilai awal di image) */
     uint8_t b[256];

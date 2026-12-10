@@ -18,6 +18,36 @@
    diverifikasi Steam. Belum diimplementasikan; butuh keputusan pemilik (PC harus menyala, latensi).
 3. **Izin pemegang hak** (build tanpa Steam dari penerbit). Di luar kendali proyek.
 
+### Riset 10 Des 2026: Steamworks Android ARM64 dan Steam Frame
+
+Keputusan pemilik: **tidak ada Steam Bridge** ke PC (opsi 2 di atas dibatalkan). Temuan:
+
+- Steamworks SDK **1.63+** menyertakan `libsteam_api.so` resmi untuk **Android ARM64** dan Linux ARM64
+  ([dokumen Valve](https://partner.steamgames.com/doc/steamhardware/steamframe/engines/custom),
+  [GamingOnLinux](https://www.gamingonlinux.com/2025/11/steamworks-sdk-adds-support-for-linux-arm-and-android-and-it-seems-we-know-the-first-android-game-on-steam)).
+  Target yang didokumentasikan adalah APK yang dipasang lewat depot Android dan dijalankan oleh **Lepton** (kontainer
+  Android) di **Steam Frame**, yang memiliki klien Steam ARM64 sendiri
+  ([apk_upload](https://partner.steamgames.com/doc/steamhardware/steamframe/apk_upload)).
+- Valve tidak mendokumentasikan cara `SteamAPI_Init` dari Android bekerja tanpa klien Steam di perangkat yang sama,
+  dan tidak ada klien Steam untuk Android biasa. Klien Linux ARM64 resmi hanya untuk Steam Frame; Valve menyatakan
+  Steam Linux tidak mendukung perangkat Arm lain.
+- Metode autentikasi Steamworks (session ticket, encrypted app ticket, Web API `CheckAppOwnership`, OpenID) semuanya
+  berangkat dari klien Steam yang login, atau dari server penerbit dengan kunci Web API penerbit. Tidak satu pun bisa
+  dipakai aplikasi pihak ketiga di Pad 6 tanpa klien Steam.
+
+**Kesimpulan untuk Pad 6**: belum ada autentikasi resmi yang berjalan mandiri di Android biasa. Jalur sah yang tersisa:
+
+1. **Adaptor ke `libsteam_api.so` resmi Android ARM64** (rencana): impor `steam_api64.dll` dari kode hasil rekompilasi
+   diteruskan, dengan konversi ABI Windows x64 → AArch64, ke pustaka Valve yang asli. Bila tidak ada klien Steam,
+   `SteamAPI_Init` dari pustaka resmi itu mengembalikan gagal dan game berhenti di WinMain, persis seperti di Windows
+   tanpa Steam. Di perangkat yang punya klien Steam (Steam Frame/Lepton), pengecekan kepemilikan dilakukan Steam
+   sendiri. Pustaka SDK harus diunduh pengguna dari akun Steamworks-nya; tidak disertakan di repo.
+2. **Build atau izin dari pemegang hak**: di luar kendali proyek.
+
+Sampai salah satunya ada, kode game hasil rekompilasi tidak melewati WinMain. Komponen di belakang WinMain
+(Win32, CRI, D3D11) dikembangkan dan diuji terpisah, per fungsi, terhadap referensi x86, tanpa menjalankan alur game
+yang melompati pemeriksaan lisensi.
+
 Yang **ditolak**: `steam_api64` pengganti yang melapor sukses tanpa Steam, emulator Steam, atau tiket palsu.
 
 ---

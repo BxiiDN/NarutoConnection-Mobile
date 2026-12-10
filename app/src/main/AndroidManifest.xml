@@ -42,6 +42,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Native engine runtime (procedural test scene) in its own process, like the GPU probe. -->
+        <activity
+            android:name=".engine.EngineActivity"
+            android:exported="false"
+            android:process=":engine"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|fontScale"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+
         <!-- Isolated process for GPU driver tests: a crashing driver cannot take the launcher down. -->
         <service
             android:name=".driver.GpuProbeService"

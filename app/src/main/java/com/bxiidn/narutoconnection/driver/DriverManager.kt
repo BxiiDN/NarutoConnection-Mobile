@@ -65,7 +65,9 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
             "libdmabufheap.so", "libEGL.so", "libGLESv2.so", "libvulkan.so", "libgsl.so", "libllvm-glnext.so",
             "libadreno_utils.so", "libbase.so", "libhidlbase.so", "libdrm.so", "libexpat.so", "libui.so",
         )
-        private val DRIVER_EXPORTS = arrayOf("vk_icdGetInstanceProcAddr", "vkGetInstanceProcAddr", "vk_icdNegotiateLoaderICDInterfaceVersion")
+        // HMI = Android Vulkan HAL module (hwvulkan): the form libvulkan.so loads as vulkan.<board>.so, which is what
+        // libadrenotools redirects. Turnip builds for Android export only HMI; desktop-style ICDs export vk_icd*.
+        private val DRIVER_EXPORTS = arrayOf("vk_icdGetInstanceProcAddr", "vkGetInstanceProcAddr", "vk_icdNegotiateLoaderICDInterfaceVersion", "HMI")
     }
 
     fun list(): List<DriverPackage> =
@@ -133,8 +135,9 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
         v.put("elf", elf)
         if (!elf.optBoolean("valid")) problems.put("ELF tidak valid: ${elf.optString("error")}")
         val found = elf.optJSONArray("foundExports")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-        if (found.none { it == "vk_icdGetInstanceProcAddr" || it == "vkGetInstanceProcAddr" })
-            problems.put("Tidak mengekspor vk_icdGetInstanceProcAddr/vkGetInstanceProcAddr — bukan driver Vulkan.")
+        if (found.none { it == "vk_icdGetInstanceProcAddr" || it == "vkGetInstanceProcAddr" || it == "HMI" })
+            problems.put("Tidak mengekspor HMI (modul HAL Vulkan Android) maupun vk_icdGetInstanceProcAddr — bukan driver Vulkan.")
+        if ("HMI" in found) notes.put("Modul HAL Vulkan Android (HMI), format yang dimuat libvulkan/adrenotools.")
         val needed = elf.optJSONArray("needed")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
         val bundled = dir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
         val unknown = needed.filter { it !in ANDROID_SYSTEM_LIBS && it !in bundled }
@@ -168,6 +171,34 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
      * if the crashing driver was selected, the selection falls back to the system driver.
      */
     /** Runs the native renderer self-test on driver [id] with the launcher's renderer settings. */
+    /** Intent for the native engine runtime on the selected driver with the launcher's graphics settings. */
+    fun runtimeIntent(id: String, mode: Int = prefs.runtimeMode): Intent? {
+        val pkg = if (id == SYSTEM) null else get(id)
+        if (id != SYSTEM && (pkg == null || !pkg.valid)) return null
+        return Intent(ctx, com.bxiidn.narutoconnection.engine.EngineActivity::class.java)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_CUSTOM, id != SYSTEM)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_DRIVER_DIR, pkg?.dir?.absolutePath?.let { "$it/" } ?: "")
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_DRIVER_NAME, pkg?.libraryName ?: "")
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_CACHE, File(paths.shaderCache, "pipeline_$id.bin").absolutePath)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_SCALE, prefs.renderScale)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_FPS, prefs.fpsCap)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_MIPSKIP, prefs.textureMipSkip)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_ASPECT, prefs.aspect16x10)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_THERMAL, true)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_SHADOW, prefs.shadowQuality)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_FXAA, prefs.fxaa)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_BLOOM, prefs.bloom)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_EFFECTS, prefs.effectsQuality)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_SAVE, File(paths.saves, "_engine/runtime_state.txt").absolutePath)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_OVERLAY, File(paths.prepared, "vfs_overlay.json").absolutePath)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_ASSETS, paths.engineAssets.absolutePath)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_MODE, mode)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_PLAYER, prefs.playerArchetype)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_OPPONENT, prefs.opponentArchetype)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_AI, prefs.aiLevel)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_REPORT, File(paths.reports, "runtime_latest.json").absolutePath)
+    }
+
     suspend fun rendererSelfTest(id: String, onState: (String) -> Unit): JSONObject {
         val started = System.currentTimeMillis()
         val out = File(paths.reports, "selftest_${id}_$started.json")

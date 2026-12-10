@@ -1,0 +1,18 @@
+LIBRARY api-ms-win-crt-convert-l1-1-0.dll
+EXPORTS
+strtol
+strtoul
+strtoll
+strtoull
+_strtoi64
+_strtoui64
+wcstol
+_wtoi64
+atoi
+strtod
+atof
+_itoa_s
+_itow_s
+mbstowcs
+wcstombs_s
+_ecvt_s

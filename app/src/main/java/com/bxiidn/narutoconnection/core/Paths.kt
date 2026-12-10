@@ -16,6 +16,7 @@ class Paths(ctx: Context) {
     val saves = dir(root, "saves")                // profil save game
     val saveBackups = dir(saves, "_backup")
     val mods = dir(root, "mods")                  // paket mod yang diimpor
+    val engineAssets = dir(root, "engine_assets") // aset terbuka milik pengguna untuk engine (OBJ/WAV/TGA)
     val modBackups = dir(mods, "_state_backup")
     val drivers = dir(root, "drivers")            // driver Vulkan yang diimpor (Turnip)
     val reports = dir(root, "reports")            // hasil scan, uji driver, uji aset
