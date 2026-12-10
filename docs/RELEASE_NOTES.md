@@ -2,6 +2,11 @@
 
 Baru sejak build-7 (arm64-v8a, Android 10+):
 
+- **Penampil file game** (Grafis → *Buka penampil file game*): model karakter (`data/spc/*bod1.xfbin`) dan arena
+  (`data/stage`) dibaca langsung dari arsip CPK di folder NSConnection Anda dan dirender dengan Vulkan native.
+  Pose diam, tanpa animasi atau gameplay. Tekstur hanya dipasang bila hash material cocok dengan tekstur di file
+  yang sama (tautan ini belum terverifikasi pada data game; bagian lain tampil abu-abu). **Belum diuji di Pad 6.**
+
 - **Runtime engine** (Grafis → *Jalankan runtime engine*, proses `:engine`): render thread di `ANativeWindow`,
   audio AAudio, kontrol sentuh + gamepad, overlay diagnostik (FPS, frame time p99, CPU, RAM, suhu, GPU),
   governor termal, save otomatis. Mode jelajah dan mode duel generik (konten prosedural engine sendiri,

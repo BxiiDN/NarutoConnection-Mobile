@@ -172,7 +172,7 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
      */
     /** Runs the native renderer self-test on driver [id] with the launcher's renderer settings. */
     /** Intent for the native engine runtime on the selected driver with the launcher's graphics settings. */
-    fun runtimeIntent(id: String): Intent? {
+    fun runtimeIntent(id: String, mode: Int = prefs.runtimeMode): Intent? {
         val pkg = if (id == SYSTEM) null else get(id)
         if (id != SYSTEM && (pkg == null || !pkg.valid)) return null
         return Intent(ctx, com.bxiidn.narutoconnection.engine.EngineActivity::class.java)
@@ -192,7 +192,7 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_SAVE, File(paths.saves, "_engine/runtime_state.txt").absolutePath)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_OVERLAY, File(paths.prepared, "vfs_overlay.json").absolutePath)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_ASSETS, paths.engineAssets.absolutePath)
-            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_MODE, prefs.runtimeMode)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_MODE, mode)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_PLAYER, prefs.playerArchetype)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_OPPONENT, prefs.opponentArchetype)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_AI, prefs.aiLevel)

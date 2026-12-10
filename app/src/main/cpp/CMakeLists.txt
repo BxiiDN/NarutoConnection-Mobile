@@ -71,6 +71,14 @@ add_library(nscvkprobe SHARED
     engine/asset/vfs_overlay.cpp
     engine/asset/texdecode.cpp
     engine/asset/ntp3.cpp
+    engine/runtime/game_viewer.cpp
+    engine/asset/game_model.cpp
+    engine/asset/vfs.cpp
+    engine/asset/nucc_cipher.cpp
+    engine/asset/xfbin.cpp
+    engine/asset/nud.cpp
+    engine/asset/skeleton.cpp
+    nscore/cpk.cpp
     ${NSC_GEN}/engine_spv.h)
 target_include_directories(nscvkprobe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${NSC_GEN})
 target_compile_options(nscvkprobe PRIVATE -Wall -Wextra -Wno-missing-field-initializers -O2)

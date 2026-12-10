@@ -12,9 +12,17 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
+import com.bxiidn.narutoconnection.core.Paths
+import com.bxiidn.narutoconnection.core.Prefs
 import com.bxiidn.narutoconnection.nativebridge.EngineRuntime
+import com.bxiidn.narutoconnection.scan.GameScanner
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.io.File
 
@@ -41,6 +49,10 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
     private var report: File? = null
     private var maxSeen = JSONObject()
     private var compact = true
+    private var viewer = false
+    private var viewCat = 0
+    @Volatile private var mountInfo = ""
+    private var mountThread: Thread? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +69,17 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
         root.addView(pad, FrameLayout.LayoutParams(-1, -1))
         root.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
         overlay.setOnClickListener { compact = !compact }
+        viewer = intent.getIntExtra(EXTRA_MODE, 1) == 2
+        if (viewer) {
+            // Viewer controls: category and previous/next file. Camera: drag = orbit, pinch = zoom, stick = orbit.
+            val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(0x66000000) }
+            fun btn(label: String, onClick: () -> Unit) = Button(this).apply { text = label; isAllCaps = false; setOnClickListener { onClick() } }
+            bar.addView(btn("Karakter") { viewCat = 0; EngineRuntime.nativeViewerSelect(0, 0) })
+            bar.addView(btn("Arena") { viewCat = 1; EngineRuntime.nativeViewerSelect(1, 0) })
+            bar.addView(btn("◀ Sebelumnya") { EngineRuntime.nativeViewerSelect(viewCat, -1) })
+            bar.addView(btn("Berikutnya ▶") { EngineRuntime.nativeViewerSelect(viewCat, 1) })
+            root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        }
         setContentView(root)
         report = intent.getStringExtra(EXTRA_REPORT)?.let { File(it) }
         val i = intent
@@ -72,8 +95,9 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
             i.getStringExtra(EXTRA_OVERLAY) ?: "", i.getStringExtra(EXTRA_ASSETS) ?: "",
             i.getIntExtra(EXTRA_MODE, 1), i.getIntExtra(EXTRA_PLAYER, 0), i.getIntExtra(EXTRA_OPPONENT, 1), i.getIntExtra(EXTRA_AI, 1),
         )
-        pad.fightMode = i.getIntExtra(EXTRA_MODE, 1) != 0
+        pad.fightMode = i.getIntExtra(EXTRA_MODE, 1) == 1
         started = startError.isEmpty()
+        if (started && viewer) mountGame()
         ui.post(tick)
     }
 
@@ -82,6 +106,7 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
             val j = if (started) runCatching { JSONObject(EngineRuntime.nativeDiagnostics()) }.getOrDefault(JSONObject()) else JSONObject()
             overlay.text = if (!started) "Runtime gagal: $startError" else format(j)
             if (j.has("mode")) pad.fightMode = j.optInt("mode") == 1
+            if (viewer && j.has("viewCat")) viewCat = j.optInt("viewCat")
             if (started && j.has("fps")) {
                 // Keep worst values for the report written on exit.
                 for (k in listOf("frameMsMax", "cpuC", "gpuC", "skinC", "rssMiB", "thermalLevel")) {
@@ -101,7 +126,62 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
         "thermalApi" to "API termal",
     )
 
-    private fun format(j: JSONObject): String = buildString {
+    /** Lists the game folder (SAF), opens NSUNSC.exe + every .cpk read-only and mounts them in the native viewer. */
+    private fun mountGame() {
+        val tree = Prefs(this).gameTreeUri?.let(Uri::parse) ?: run { mountInfo = "Folder NSConnection belum dipilih."; return }
+        mountInfo = "Mendaftar file game…"
+        mountThread = Thread({
+            val pfds = ArrayList<ParcelFileDescriptor>()
+            try {
+                val files = runBlocking { GameScanner(applicationContext, Paths(applicationContext)).listFiles(tree) }
+                val exe = files.firstOrNull { it.relPath.substringAfterLast('/').equals("NSUNSC.exe", ignoreCase = true) }
+                val cpks = files.filter { it.relPath.endsWith(".cpk", ignoreCase = true) }
+                if (exe == null || cpks.isEmpty()) { mountInfo = "NSUNSC.exe atau arsip .cpk tidak ditemukan di folder NSConnection."; return@Thread }
+                mountInfo = "Membuka ${cpks.size} arsip CPK…"
+                val exePfd = contentResolver.openFileDescriptor(exe.uri, "r") ?: run { mountInfo = "NSUNSC.exe tidak dapat dibuka."; return@Thread }
+                pfds += exePfd
+                val opened = cpks.mapNotNull { f -> contentResolver.openFileDescriptor(f.uri, "r")?.let { pfds += it; f.relPath to it.fd } }
+                val j = JSONObject(EngineRuntime.nativeMountGame(exePfd.fd, opened.map { it.second }.toIntArray(), opened.map { it.first }.toTypedArray()))
+                mountInfo = if (!j.optBoolean("keyFound")) "Kunci aset tidak ditemukan di NSUNSC.exe: ${j.optString("keyError")}"
+                    else "arsip ${j.optInt("archives")}/${cpks.size}, file ${j.optInt("files")}, karakter ${j.optInt("characters")}, arena ${j.optInt("stages")}" +
+                        (j.optJSONArray("failed")?.takeIf { it.length() > 0 }?.let { "\ngagal: ${it.join(", ")}" } ?: "")
+            } catch (t: Throwable) {
+                mountInfo = "Gagal membuka file game: ${t.javaClass.simpleName}: ${t.message}"
+            } finally {
+                pfds.forEach { runCatching { it.close() } }   // native side keeps its own dup'ed descriptors
+            }
+        }, "nsc-mount").also { it.start() }
+    }
+
+    private fun formatViewer(j: JSONObject): String = buildString {
+        val cat = if (j.optInt("viewCat") == 0) "Karakter" else "Arena"
+        val n = j.optInt("viewCount")
+        append("PENAMPIL FILE GAME  $cat ${if (n > 0) "${j.optInt("viewIdx") + 1}/$n" else "-"}  (${mountInfo.lineSequence().first()})\n")
+        mountInfo.lines().drop(1).forEach { append(it).append('\n') }
+        j.optJSONObject("viewer")?.takeIf { it.has("path") }?.let { v ->
+            append(v.optString("path")).append('\n')
+            if (v.optString("error").isNotEmpty()) append("gagal: ${v.optString("error")}\n")
+            else {
+                append("model %d (gagal %d)  poligon %d  segitiga %d  tulang %d  bagian kaku %d / skinned %d\n".format(v.optInt("models"),
+                    v.optInt("modelsFailed"), v.optInt("polygons"), v.optInt("triangles"), v.optInt("bones"), v.optInt("rigidPlaced"), v.optInt("skinnedParts")))
+                append("tekstur %d (GIDX %d, terunggah %d, gagal %d)  material terbaca %d, bagian bertekstur %d/%d  %.0f ms\n".format(
+                    v.optInt("textures"), v.optInt("texturesWithGidx"), v.optInt("texturesUploaded"), v.optInt("texturesFailed"),
+                    v.optInt("materialsRead"), v.optInt("partsTextured"), v.optInt("polygons"), v.optDouble("ms")))
+                if (!compact) {
+                    append("hash material ${v.optJSONArray("materialHashes")?.join(" ")}\nhash tekstur ${v.optJSONArray("textureHashes")?.join(" ")}\n")
+                    v.optJSONArray("parseErrors")?.takeIf { it.length() > 0 }?.let { append("error urai: ${it.join("; ")}\n") }
+                    v.optString("textureError").takeIf { it.isNotEmpty() }?.let { append("error tekstur: $it\n") }
+                }
+            }
+        }
+        append("status: ${j.optString("viewStatus")}  FPS %.1f\n".format(j.optDouble("fps")))
+        append(j.optString("status"))
+        if (compact) append("  (ketuk untuk detail)")
+    }
+
+    private fun format(j: JSONObject): String = if (viewer) formatViewer(j) else formatRuntime(j)
+
+    private fun formatRuntime(j: JSONObject): String = buildString {
         j.optJSONObject("fight")?.takeIf { j.optInt("mode") == 1 }?.let { f ->
             val hp = f.optJSONArray("hp"); val en = f.optJSONArray("energy")
             append("DUEL  HP %.0f vs %.0f  energi %.0f vs %.0f  combo %d  waktu %.0f  menang %d / kalah %d  AI %d\n".format(
@@ -161,6 +241,7 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         ui.removeCallbacks(tick)
+        mountThread?.join(15_000)
         if (started) {
             report?.let { f -> runCatching { f.parentFile?.mkdirs(); f.writeText(maxSeen.put("startError", startError).toString(2)) } }
             EngineRuntime.nativeStop()

@@ -77,6 +77,8 @@ bool parseTextureChunk(const uint8_t *b, uint64_t n, uint64_t co, uint32_t cs, s
         uint64_t chain = 0;
         for (auto s : t.mipSizes) chain += s;
         t.cubemap = chain * 6 == dataSize;
+        for (uint64_t g = h + 0x30; g + 12 <= t.dataOffset; g += 4)
+            if (std::memcmp(b + g, "GIDX", 4) == 0) { t.hasGidx = true; t.gidx = be32(b + g + 8); break; }
         out.push_back(t);
         if (total == 0) break;
         h += total;

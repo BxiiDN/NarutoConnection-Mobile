@@ -24,7 +24,7 @@ set(ENGINE ${CMAKE_CURRENT_SOURCE_DIR}/../../app/src/main/cpp/engine)
 set(CPPROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../app/src/main/cpp)
 add_executable(test_engine_asset test_engine_asset.cpp
     ${ENGINE}/asset/nucc_cipher.cpp ${ENGINE}/asset/vfs.cpp ${ENGINE}/asset/xfbin.cpp ${ENGINE}/asset/ntp3.cpp
-    ${ENGINE}/asset/nud.cpp ${ENGINE}/asset/texdecode.cpp ${ENGINE}/asset/skeleton.cpp ${ENGINE}/asset/anm.cpp ${ENGINE}/anim/animation.cpp ${NSCORE}/io.cpp ${NSCORE}/cpk.cpp)
+    ${ENGINE}/asset/nud.cpp ${ENGINE}/asset/texdecode.cpp ${ENGINE}/asset/skeleton.cpp ${ENGINE}/asset/anm.cpp ${ENGINE}/asset/game_model.cpp ${ENGINE}/anim/animation.cpp ${NSCORE}/io.cpp ${NSCORE}/cpk.cpp)
 target_include_directories(test_engine_asset PRIVATE ${CPPROOT})
 target_compile_options(test_engine_asset PRIVATE -Wall -Wextra -fsanitize=address,undefined -g)
 target_link_options(test_engine_asset PRIVATE -fsanitize=address,undefined)
@@ -32,7 +32,7 @@ target_link_options(test_engine_asset PRIVATE -fsanitize=address,undefined)
 # Host CLI for the user's own install (not run in CI: needs game files).
 add_executable(nsctool ../../tools/nsctool/nsctool.cpp
     ${ENGINE}/asset/nucc_cipher.cpp ${ENGINE}/asset/vfs.cpp ${ENGINE}/asset/xfbin.cpp ${ENGINE}/asset/ntp3.cpp ${ENGINE}/asset/texdecode.cpp
-    ${ENGINE}/asset/nud.cpp ${ENGINE}/asset/skeleton.cpp ${ENGINE}/asset/anm.cpp ${ENGINE}/anim/animation.cpp ${NSCORE}/io.cpp ${NSCORE}/cpk.cpp ${NSCORE}/assets.cpp)
+    ${ENGINE}/asset/nud.cpp ${ENGINE}/asset/skeleton.cpp ${ENGINE}/asset/anm.cpp ${ENGINE}/asset/game_model.cpp ${ENGINE}/anim/animation.cpp ${NSCORE}/io.cpp ${NSCORE}/cpk.cpp ${NSCORE}/assets.cpp)
 target_include_directories(nsctool PRIVATE ${CPPROOT})
 
 # Renderer self-test on the host Vulkan driver (lavapipe in CI). Needs Vulkan headers and glslc.

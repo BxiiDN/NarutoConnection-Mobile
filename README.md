@@ -18,6 +18,7 @@ Tanpa emulator CPU, interpreter x86, JIT, Wine/Winlator/GameHub, Box64/FEX, QEMU
 | Kontrol | Layout sentuh arena 16:10 multitouch + editor (geser, ukuran, transparansi, area sentuh, sensitivitas, deadzone, pemetaan, kombinasi), profil, impor/ekspor; gamepad USB/Bluetooth, pencarian & pairing BT, remap, uji tombol/analog, getar, pergantian otomatis |
 | Save | Profil save, impor save PC/komunitas ke profil baru (cek struktur), cadangan otomatis, pulihkan, ekspor |
 | Mods | Impor `.nsc/.ensc/.zip`, aktif/nonaktif, urutan, konflik, mode aman, pulihkan status, overlay aset virtual; mod DLL/ModdingAPI dinonaktifkan |
+| Penampil file game | Model karakter dan arena dari arsip CPK milik Anda, dirender native (Vulkan), pose diam; tekstur hanya bila hash material cocok (belum terverifikasi) |
 | Diagnostik | Tahap uji 1–11 + uji sintetis terpisah, info perangkat, ekspor paket diagnostik |
 
 ## Unduh

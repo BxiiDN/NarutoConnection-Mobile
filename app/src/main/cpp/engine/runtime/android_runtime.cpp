@@ -2,7 +2,7 @@
 // Android runtime: render thread on an ANativeWindow, surface lifecycle, input, AAudio, diagnostics,
 // thermal governor, saves, mod overlay, asset manager, particles and the generic fight mode. The scene is
 // procedural engine test content (checker ground, box pillars, abstract two-bone figures) plus the user's own
-// OBJ/TGA/WAV files from the engine asset folder. No game assets.
+// OBJ/TGA/WAV files from the engine asset folder. Mode 2 shows models/stages from the user's own game files (game_viewer).
 #include <android/log.h>
 #include <android/native_window_jni.h>
 #include <dlfcn.h>
@@ -26,6 +26,7 @@
 #include "engine/runtime/audio.h"
 #include "engine/runtime/collision.h"
 #include "engine/runtime/diagnostics.h"
+#include "engine/runtime/game_viewer.h"
 #include "engine/runtime/input.h"
 #include "engine/runtime/jobs.h"
 #include "engine/runtime/particles.h"
@@ -238,6 +239,10 @@ struct Runtime {
     std::atomic<bool> saveRequest{false};
     int playerArch = 0, opponentArch = 1, aiLevel = 1, startMode = 0;
     bool saveLoaded = false;
+    // Game file viewer (mode 2): library mounted from the user's files, selection requests from the UI.
+    std::shared_ptr<GameLibrary> lib;     // guarded by m
+    std::atomic<int> viewCat{0}, viewDelta{0};
+    std::atomic<bool> viewReq{false};
 };
 Runtime *g_rt = nullptr;
 
@@ -257,6 +262,7 @@ void renderLoop(Runtime *rt) {
     // Fight mode state.
     int mode = int(rt->save.num("mode", rt->startMode));   // 0 explore, 1 fight (UI choice overrides below)
     if (rt->startMode >= 0) mode = rt->startMode;
+    if (mode == 2 && rt->startMode != 2) mode = 0;   // the viewer is only entered explicitly
     Arena arena; arena.radius = 12;
     arena.obstacles = {{{-4, 0, -4}, {-2, 3, -2}}, {{3, 0, -1}, {4, 2, 3}}};
     auto archetype = [](int k) { return k == 1 ? archetypeBrawler() : archetypeStriker(); };
@@ -266,6 +272,9 @@ void renderLoop(Runtime *rt) {
     double fightAcc = 0, matchOverAt = -1;
     int wins = int(rt->save.num("fight.wins", 0)), losses = int(rt->save.num("fight.losses", 0));
     uint32_t prevButtons = 0;
+    GameViewer gv; int viewIdx[2] = {0, 0}, viewCat = 0; bool viewLoad = true; std::string viewStatus = "menunggu file game";
+    float vyaw = 0.6f, vpitch = 0.2f, vdist = 0;
+    Material viewMat; viewMat.specular = 0.15f; viewMat.shininess = 24;
     // Particles: ambient fire (explore), hit sparks, projectile trail, charge aura.
     ParticleSystem ps(kMaxParticleQuads, 4242);
     EmitterDesc fire; fire.rate = 60 * rt->effects; fire.colorStart[0] = 1; fire.colorStart[1] = 0.55f; fire.colorStart[2] = 0.15f; fire.colorStart[3] = 1;
@@ -302,7 +311,7 @@ void renderLoop(Runtime *rt) {
     auto writeSave = [&]() {
         rt->save.setNum("explore.x", sc.pos[0]); rt->save.setNum("explore.z", sc.pos[2]);
         rt->save.setNum("camera.yaw", sc.yaw); rt->save.setNum("camera.pitch", sc.pitch); rt->save.setNum("camera.dist", sc.dist);
-        rt->save.setNum("fight.wins", wins); rt->save.setNum("fight.losses", losses); rt->save.setNum("mode", mode);
+        rt->save.setNum("fight.wins", wins); rt->save.setNum("fight.losses", losses); if (mode != 2) rt->save.setNum("mode", mode);
         std::string e;
         if (rt->save.save(rt->savePath, e)) ck.saveWritten = true; else LOGE("save: %s", e.c_str());
     };
@@ -316,6 +325,7 @@ void renderLoop(Runtime *rt) {
             if (rt->windowDirty) {
                 rt->windowDirty = false;
                 if (cur != rt->window || !rt->window) {
+                    gv.unload(r); viewLoad = true;
                     destroyScene(r, sc); r.savePipelineCache(); r.shutdown(); cur = nullptr;
                     if (rt->window) {
                         if (r.init(rt->gipa, rt->window, rt->winW, rt->winH, active, rt->cachePath, err) && buildScene(r, sc, err)) {
@@ -347,15 +357,17 @@ void renderLoop(Runtime *rt) {
         uint32_t pressed = in.buttons & ~prevButtons;
         prevButtons = in.buttons;
         if (in.buttons) ck.gamepad = true;
-        if (pressed & (1u << 7)) {   // SELECT: switch explore <-> fight
+        if (mode != 2 && (pressed & (1u << 7))) {   // SELECT: switch explore <-> fight (viewer stays a viewer)
             mode = 1 - mode;
             match.reset(new Match(archetype(rt->playerArch), archetype(rt->opponentArch), arena));
             matchOverAt = -1;
         }
         float camYawForInput = sc.yaw;
         std::vector<DrawItem> items;
-        DrawItem g{&sc.ground, &sc.checker, {}, {1, 1, 1, 1}}; mat4Identity(g.model); items.push_back(g);
-        const auto &boxes = mode == 1 ? arena.obstacles : sc.pillars;
+        DrawItem g{&sc.ground, &sc.checker, {}, {1, 1, 1, 1}}; mat4Identity(g.model);
+        if (mode != 2) items.push_back(g);
+        static const std::vector<Aabb> noBoxes;
+        const auto &boxes = mode == 2 ? noBoxes : mode == 1 ? arena.obstacles : sc.pillars;
         for (auto &b : boxes) {
             // Fight camera: an obstacle that cuts the line from the camera to either fighter is drawn
             // translucent so it cannot hide the duel (uses the previous frame's camera, one frame late).
@@ -414,7 +426,44 @@ void renderLoop(Runtime *rt) {
         float aspect = ih ? float(iw) / float(ih) : 1.6f;
         SceneFrame f;
         f.time = float(animT);
-        if (mode == 0) {
+        float zNear = 0.1f, zFar = 200.f;
+        if (mode == 2) {
+            // Viewer: user's own game files. A/next, B/previous, X/category; UI buttons send the same requests.
+            ps.setEmitterActive(eFire, false);
+            std::shared_ptr<GameLibrary> lib;
+            { std::lock_guard<std::mutex> l(rt->m); lib = rt->lib; }
+            int delta = 0;
+            if (rt->viewReq.exchange(false)) { viewCat = std::clamp(rt->viewCat.load(), 0, 1); delta = rt->viewDelta.exchange(0); viewLoad = true; }
+            if (pressed & 1u) { ++delta; viewLoad = true; }
+            if (pressed & 2u) { --delta; viewLoad = true; }
+            if (pressed & 4u) { viewCat = 1 - viewCat; viewLoad = true; }
+            if (lib && viewLoad) {
+                const auto &L = lib->lists[viewCat];
+                if (L.empty()) { gv.unload(r); viewStatus = viewCat ? "tidak ada file arena (data/stage)" : "tidak ada file karakter (data/spc/*bod1.xfbin)"; }
+                else {
+                    int n = int(L.size());
+                    viewIdx[viewCat] = ((viewIdx[viewCat] + delta) % n + n) % n;
+                    std::string e;
+                    if (gv.load(r, *lib->vfs, L[size_t(viewIdx[viewCat])], e)) { viewStatus = "dimuat"; vdist = gv.radius() * 2.4f; }
+                    else viewStatus = "gagal: " + e;
+                }
+                viewLoad = false;
+            }
+            vyaw -= in.dragDx * 0.005f + in.axes[2] * float(dt) * 2.0f + in.axes[0] * float(dt) * 1.5f;
+            vpitch = std::clamp(vpitch + in.dragDy * 0.004f + (in.axes[3] + in.axes[1]) * float(dt) * 1.2f, -1.4f, 1.4f);
+            float rad = gv.loaded() ? gv.radius() : 1.0f;
+            if (vdist <= 0) vdist = rad * 2.4f;
+            vdist = std::clamp(vdist * (1.0f - in.pinch * 0.004f) * (1.0f + (in.axes[4] - in.axes[5]) * float(dt) * 1.5f), rad * 0.3f, rad * 8.0f);
+            if (std::fabs(in.dragDx) + std::fabs(in.dragDy) + std::fabs(in.pinch) > 1) ck.camera = true;
+            const float *c = gv.loaded() ? gv.center() : origin;
+            std::memcpy(at, c, 12);
+            eye[0] = at[0] + vdist * std::cos(vpitch) * std::sin(vyaw); eye[1] = at[1] + vdist * std::sin(vpitch);
+            eye[2] = at[2] + vdist * std::cos(vpitch) * std::cos(vyaw);
+            gv.addItems(items, &sc.grey, &viewMat);
+            zNear = std::max(1e-3f, vdist * 0.01f); zFar = vdist + rad * 4.0f;
+            std::memcpy(f.shadowCenter, c, 12); f.shadowRadius = rad * 1.2f;
+            f.pointCount = 0;
+        } else if (mode == 0) {
             // Explore: camera drag/pinch, move with stick.
             sc.yaw -= in.dragDx * 0.005f + in.axes[2] * float(dt) * 2.0f;
             sc.pitch = std::clamp(sc.pitch + in.dragDy * 0.004f + in.axes[3] * float(dt) * 1.5f, 0.05f, 1.4f);
@@ -513,7 +562,7 @@ void renderLoop(Runtime *rt) {
         }
         (void)camYawForInput;
         float up[3] = {0, 1, 0};
-        mat4Perspective(1.0f, aspect, 0.1f, 200.f, proj);
+        mat4Perspective(1.0f, aspect, zNear, zFar, proj);
         mat4LookAt(eye, at, up, view);
         cameraBasis(view, right, upv);
         if (mode == 1) {
@@ -569,7 +618,7 @@ void renderLoop(Runtime *rt) {
                 }
             }
             std::string j = toJson(sys, fs, active.fpsCap, active.renderScale, appliedLevel);
-            char extra[1024];
+            char extra[2048];
             const Fighter &a0 = match->fighter(0), &a1 = match->fighter(1);
             snprintf(extra, sizeof extra, ",\"internalW\":%u,\"internalH\":%u,\"frames\":%llu,\"audio\":%s,\"audioFrames\":%llu,"
                      "\"cacheBudgetMiB\":%llu,\"workers\":%u,\"thermalReason\":\"%s\",\"thermalStatus\":%d,\"headroom\":%.2f,"
@@ -584,11 +633,23 @@ void renderLoop(Runtime *rt) {
                      double(a0.hp), double(a1.hp), double(a0.energy), double(a1.energy), a0.combo, double(match->timeLeft()),
                      match->over() ? "true" : "false", match->winner(), wins, losses, ai.difficulty(), ck.json().c_str());
             j.pop_back(); j += extra;
+            {
+                std::shared_ptr<GameLibrary> lib;
+                { std::lock_guard<std::mutex> l(rt->m); lib = rt->lib; }
+                std::string esc;
+                for (char ch : viewStatus) { if (ch == '"' || ch == '\\') esc += '\\'; if (uint8_t(ch) >= 0x20) esc += ch; }
+                char vb[160];
+                snprintf(vb, sizeof vb, ",\"viewCat\":%d,\"viewIdx\":%d,\"viewCount\":%zu,\"viewStatus\":\"", viewCat, viewIdx[viewCat],
+                         lib ? lib->lists[viewCat].size() : size_t(0));
+                j.pop_back();
+                j += vb; j += esc; j += "\",\"viewer\":"; j += gv.json(); j += ",\"library\":"; j += lib ? lib->json : std::string("null"); j += "}";
+            }
             std::lock_guard<std::mutex> l(rt->m);
             rt->diag = j;
         }
     }
     writeSave();
+    gv.unload(r);
     destroyScene(r, sc);
     r.savePipelineCache();
     r.shutdown();
@@ -633,7 +694,7 @@ JFN() jstring JNICALL JCLS(nativeStart)(JNIEnv *env, jclass, jboolean custom, js
     const float dens[3] = {0.35f, 0.7f, 1.0f};
     rt->effects = dens[std::clamp<int>(effectsQuality, 0, 2)];
     rt->savePath = str(env, savePath); rt->overlayPath = str(env, overlayPath); rt->assetDir = str(env, assetDir);
-    rt->startMode = std::clamp<int>(startMode, -1, 1); rt->playerArch = std::clamp<int>(playerArch, 0, 1);
+    rt->startMode = std::clamp<int>(startMode, -1, 2); rt->playerArch = std::clamp<int>(playerArch, 0, 1);
     rt->opponentArch = std::clamp<int>(opponentArch, 0, 1); rt->aiLevel = std::clamp<int>(aiLevel, 0, 2);
     if (!rt->savePath.empty()) {
         bool fromBak = false;
@@ -723,4 +784,36 @@ JFN() void JNICALL JCLS(nativeStop)(JNIEnv *, jclass) {
     if (rt->window) ANativeWindow_release(rt->window);
     g_rt = nullptr;
     delete rt;
+}
+
+// Mounts the user's own game files for the viewer (mode 2). Called from a background thread of the activity;
+// fds stay owned by the caller (they are dup'ed). Returns the mount summary as JSON.
+JFN() jstring JNICALL JCLS(nativeMountGame)(JNIEnv *env, jclass, jint exeFd, jintArray cpkFds, jobjectArray relPaths) {
+    std::vector<int> fds;
+    std::vector<std::string> rels;
+    jsize n = env->GetArrayLength(cpkFds);
+    jint *a = env->GetIntArrayElements(cpkFds, nullptr);
+    for (jsize i = 0; i < n; ++i) {
+        fds.push_back(a[i]);
+        rels.push_back(str(env, static_cast<jstring>(env->GetObjectArrayElement(relPaths, i))));
+    }
+    env->ReleaseIntArrayElements(cpkFds, a, JNI_ABORT);
+    auto lib = mountGameLibrary(exeFd, fds, rels);
+    std::string out = lib->json;
+    if (Runtime *rt = g_rt) {
+        { std::lock_guard<std::mutex> l(rt->m); rt->lib = lib; }
+        rt->viewReq = true;
+        rt->cv.notify_all();
+    }
+    return env->NewStringUTF(out.c_str());
+}
+
+// category: 0 characters, 1 stages; delta: -1 previous, +1 next, 0 reload.
+JFN() void JNICALL JCLS(nativeViewerSelect)(JNIEnv *, jclass, jint category, jint delta) {
+    Runtime *rt = g_rt;
+    if (!rt) return;
+    rt->viewCat = category;
+    rt->viewDelta += delta;
+    rt->viewReq = true;
+    rt->cv.notify_all();
 }

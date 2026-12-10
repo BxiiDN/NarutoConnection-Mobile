@@ -3,8 +3,8 @@
 Jalur ini **tidak** menjalankan kode `NSUNSC.exe`. Mesin membaca file game asli milik pengguna langsung dari
 `/storage/emulated/0/NSConnection` (SAF, tanpa salinan) dan merender dengan Vulkan. Tidak ada aset game di repo/APK.
 
-Status jujur: tidak ada gameplay game ini, dan itu di luar batas proyek (lihat *Batas proyek*). Yang ada: lapisan
-aset terverifikasi, renderer Vulkan, runtime Android, dan mode duel generik engine. Hasil Pad 6 pertama: lihat *Hasil perangkat*.
+Status jujur: tidak ada gameplay game ini. Yang ada: lapisan aset terverifikasi, renderer Vulkan, runtime Android,
+mode duel generik engine, dan penampil model/arena dari file game milik pengguna (belum diuji di Pad 6). Hasil Pad 6 pertama: lihat *Hasil perangkat*.
 
 ## Lapisan aset (`app/src/main/cpp/engine/asset`)
 
@@ -44,9 +44,32 @@ tulang skeleton karakternya.
 
 ## Batas proyek
 
-Engine tidak memuat atau menampilkan karakter, arena, atau audio game, dan tidak menyediakan penjelajah aset/animasi
-game. Data game dipakai untuk verifikasi parser secara numerik di host. Runtime memakai konten prosedural engine dan
-file terbuka (OBJ/WAV/TGA) milik pengguna. Sistem pertarungan adalah sistem genre generik, bukan tiruan game ini.
+Engine tidak menjalankan kode `NSUNSC.exe` dan tidak meniru logika permainannya. Sejak build ini engine **boleh
+menampilkan** model dan arena dari file game milik pengguna sendiri (salinan resmi), lewat *Penampil file game*
+di bawah. Tidak ada aset game di repo atau APK. Sistem pertarungan tetap sistem genre generik, bukan tiruan game ini.
+
+## Penampil file game (`engine/asset/game_model`, `engine/runtime/game_viewer`)
+
+Grafis → *Buka penampil file game* membuka runtime engine dalam mode 2. Aktivitas mendaftar folder NSConnection
+lewat SAF, membuka `NSUNSC.exe` dan semua `.cpk` hanya-baca, lalu `nativeMountGame` me-mount arsip di tempat
+(fd di-dup, tanpa salinan). Daftar: karakter = `…spc/…bod1.xfbin`, arena = `…stage/….xfbin`.
+
+Per file: baca (dekripsi → CRILAYLA) → XFBIN → `buildGameModel`:
+- semua mesh NDP3 di `nuccChunkModel`; skeleton = clump pertama di halaman yang sama (urutan ZYX, terverifikasi);
+- polyset kaku (single-bind) dipindah dengan matriks dunia tulangnya; verteks skinned dipakai apa adanya
+  (ruang model, pose bind; terverifikasi: 0 verteks skinned di luar bola batas);
+- tekstur: hash pertama material NUD (material + 0x20, tata letak NUD publik) dicocokkan dengan hash `GIDX` di
+  header NUT pada file yang sama. **Belum terverifikasi pada data game ini.** Bagian tanpa kecocokan digambar
+  abu-abu, tidak dipasangi tekstur tebakan. Overlay menampilkan jumlah bagian bertekstur dan contoh hash material /
+  GIDX supaya hasilnya bisa dinilai di perangkat; `nsctool viewcheck` menghitung hal yang sama di PC.
+- bagian digabung per tekstur (satu buffer per grup) agar jumlah alokasi GPU kecil pada arena besar.
+
+Kamera: geser = orbit, cubit = zoom, stik = orbit; tombol *Karakter / Arena / Sebelumnya / Berikutnya*
+(gamepad: A berikutnya, B sebelumnya, X ganti kategori). Belum ada: animasi, warna verteks, mode blend material,
+posisi objek arena dari coord selain single-bind, file tekstur bersama di XFBIN lain.
+
+Uji host: `testGameModel` (hash GIDX dari header NUT, polyset kaku ditempatkan oleh tulang, material di luar mesh
+diabaikan, hash tak dikenal → tanpa tekstur). **Belum dijalankan di Pad 6 dan belum dibandingkan dengan file asli.**
 
 ## Renderer Vulkan (`app/src/main/cpp/engine/render`)
 

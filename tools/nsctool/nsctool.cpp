@@ -24,6 +24,7 @@
 #include "engine/asset/skeleton.h"
 #include "engine/asset/anm.h"
 #include "engine/asset/texdecode.h"
+#include "engine/asset/game_model.h"
 #include "engine/anim/animation.h"
 #include <cmath>
 #include "nscore/assets.h"
@@ -156,6 +157,38 @@ int main(int argc, char **argv) {
         printf("xfbin %zu, tekstur %zu, gagal urai %zu\n", files, tex, errs);
         printf("  raw  nama      jumlah  mip0=rumus  rantai=data\n");
         for (auto &f : fmt) printf("  %3d  %-8s %7zu  %10zu  %11zu\n", f.first, texFormatName(nutFormat(uint8_t(f.first))), f.second[0], f.second[1], f.second[2]);
+        return 0;
+    }
+    if (cmd == "viewcheck") {
+        // Runs the on-device viewer's model builder over character bodies and stages (no rendering) and reports
+        // how many parts get a texture through the material-hash -> GIDX link. Settles whether that link holds.
+        Vfs v; if (!mountAll(root, v)) return 1;
+        size_t max = argc > 4 ? strtoul(argv[4], nullptr, 0) : ~size_t(0), files = 0, ok = 0;
+        uint64_t parts = 0, textured = 0, mats = 0, tex = 0, gidx = 0, usable = 0, rigid = 0, rigidNoBone = 0, skinned = 0;
+        std::map<std::string, size_t> why;
+        for (auto &p : v.list(argc > 3 ? argv[3] : ".xfbin")) {
+            if (p.size() < 6 || p.compare(p.size() - 6, 6, ".xfbin") != 0) continue;
+            bool body = p.find("spc/") != std::string::npos && p.size() > 10 && p.compare(p.size() - 10, 10, "bod1.xfbin") == 0;
+            if (!body && p.find("stage/") == std::string::npos) continue;
+            if (files++ >= max) break;
+            std::vector<uint8_t> out; std::string err; Xfbin x; GameModel gm;
+            if (!v.read(p, out, err) || !parseXfbin(out, x, err)) { why[err]++; continue; }
+            if (!buildGameModel(x, out, gm, err)) { why[err]++; continue; }
+            ++ok;
+            parts += gm.parts.size(); textured += gm.st.partsTextured; mats += gm.st.materialsRead;
+            tex += gm.st.textures; gidx += gm.st.texturesWithGidx; usable += gm.st.texturesUsable;
+            rigid += gm.st.rigidPlaced; rigidNoBone += gm.st.rigidNoBone; skinned += gm.st.skinnedParts;
+            if (ok <= 3) {
+                printf("%s: material", p.c_str()); for (auto h : gm.sampleMaterialHashes) printf(" %08x", h);
+                printf(" | GIDX"); for (auto h : gm.sampleTextureHashes) printf(" %08x", h); printf("\n");
+            }
+        }
+        printf("file %zu, model terbangun %zu\n", files, ok);
+        printf("bagian %llu: bertekstur %llu (%.2f%%), material terbaca %llu\n", (unsigned long long)parts, (unsigned long long)textured,
+               parts ? 100.0 * double(textured) / double(parts) : 0.0, (unsigned long long)mats);
+        printf("tekstur %llu: ber-GIDX %llu, dapat diunggah %llu\n", (unsigned long long)tex, (unsigned long long)gidx, (unsigned long long)usable);
+        printf("bagian kaku ditempatkan %llu, kaku tanpa tulang %llu, skinned %llu\n", (unsigned long long)rigid, (unsigned long long)rigidNoBone, (unsigned long long)skinned);
+        for (auto &w : why) printf("  gagal: %-60s %zu\n", w.first.c_str(), w.second);
         return 0;
     }
     if (cmd == "models") {

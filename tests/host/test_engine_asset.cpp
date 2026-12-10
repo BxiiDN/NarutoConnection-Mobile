@@ -13,6 +13,7 @@
 #include "engine/asset/nud.h"
 #include "engine/anim/animation.h"
 #include "engine/asset/anm.h"
+#include "engine/asset/game_model.h"
 #include <cmath>
 
 using namespace nsc;
@@ -282,8 +283,59 @@ static void testAnmProperties() {
     CHECK(near(sampleProperty(*u, 5.0f)[0], 0.4f));       // clamped past the end
 }
 
+static void testGameModel() {
+    // NUT texture header with a GIDX record -> hash read; RGBA8 2x2.
+    std::vector<uint8_t> t(12 + 16 + 0x60 + 16, 0);
+    auto tw32 = [&](size_t o, uint32_t v) { t[o] = uint8_t(v >> 24); t[o + 1] = uint8_t(v >> 16); t[o + 2] = uint8_t(v >> 8); t[o + 3] = uint8_t(v); };
+    memcpy(t.data() + 12, "NTP3", 4); t[12 + 7] = 1;
+    size_t h = 12 + 16;
+    tw32(h, 0x60 + 16); tw32(h + 8, 16); t[h + 12] = 0; t[h + 13] = 0x60; t[h + 17] = 1; t[h + 19] = 14; t[h + 21] = 2; t[h + 23] = 2;
+    memcpy(t.data() + h + 0x40, "GIDX", 4); tw32(h + 0x44, 0x10); tw32(h + 0x48, 0xABCD1234);
+    std::vector<NutTexture> ts; std::string err;
+    CHECK(parseTextureChunk(t.data(), t.size(), 0, uint32_t(t.size()), ts, err));
+    CHECK(ts.size() == 1 && ts[0].hasGidx && ts[0].gidx == 0xABCD1234 && ts[0].format == TexFormat::RGBA8);
+
+    // Rigid NDP3 polygon (vertType 1, 1 UV, no colour) bound to bone 1, material hash 0xABCD1234.
+    std::vector<uint8_t> b(316, 0);
+    auto w32 = [&](size_t o, uint32_t v) { b[o] = uint8_t(v >> 24); b[o + 1] = uint8_t(v >> 16); b[o + 2] = uint8_t(v >> 8); b[o + 3] = uint8_t(v); };
+    auto wf = [&](size_t o, float f) { uint32_t u; memcpy(&u, &f, 4); w32(o, u); };
+    memcpy(b.data(), "NDP3", 4); w32(4, 316); b[11] = 1;
+    w32(16, 152); w32(20, 8); w32(24, 108); w32(28, 0);                   // poly clump @200, vertex clump @208, add @316
+    wf(44, 100);
+    b[48 + 41] = 1; b[48 + 43] = 1; w32(48 + 44, 96);                     // single bind 1, 1 polygon @96
+    b[96 + 13] = 3; b[96 + 14] = 0x01; b[96 + 15] = 0x10; w32(96 + 16, 144); b[96 + 33] = 3; b[96 + 34] = 0x40;
+    b[144 + 7] = 1; w32(144 + 0x20, 0xABCD1234);                         // material: 1 texture, hash
+    b[201] = 0; b[203] = 1; b[205] = 2;
+    for (int i = 0; i < 3; ++i) {
+        size_t v = 208 + 36 * size_t(i);
+        wf(v, float(i)); wf(v + 20, 1.0f); b[v + 32] = 0x3C; b[v + 33] = 0x00;   // pos (i,0,0), normal +Y, u = 1.0
+    }
+    std::vector<std::array<float, 16>> bones(2);
+    for (auto &m : bones) { m.fill(0); m[0] = m[5] = m[10] = m[15] = 1; }
+    bones[1][12] = 10; bones[1][13] = 20; bones[1][14] = 30;
+    std::unordered_map<uint32_t, int> byHash{{0xABCD1234u, 0}};
+    GameModel gm;
+    CHECK(appendNud(b.data(), b.size(), &bones, byHash, gm, err));
+    CHECK(gm.parts.size() == 1 && gm.st.rigidPlaced == 1 && gm.st.partsTextured == 1);
+    if (gm.parts.size() == 1) {
+        const auto &P = gm.parts[0];
+        CHECK(P.texture == 0 && P.rigid && P.idx.size() == 3);
+        CHECK(P.verts[2].pos[0] == 12 && P.verts[2].pos[1] == 20 && P.verts[2].pos[2] == 30);
+        CHECK(P.verts[1].normal[1] == 1 && P.verts[0].uv[0] == 1.0f);
+    }
+    CHECK(gm.hasBounds && gm.bmin[0] == 10 && gm.bmax[0] == 12);
+    // Unknown hash -> untextured, still drawn. Bone out of range -> unplaced, counted.
+    GameModel g2; std::unordered_map<uint32_t, int> none; std::vector<std::array<float, 16>> one(1, bones[0]);
+    CHECK(appendNud(b.data(), b.size(), &one, none, g2, err));
+    CHECK(g2.parts.size() == 1 && g2.parts[0].texture == -1 && g2.parts[0].hasMaterial && g2.st.rigidNoBone == 1);
+    // Material offset outside the mesh -> no material read.
+    w32(96 + 16, 400);
+    GameModel g3;
+    CHECK(appendNud(b.data(), b.size(), &bones, byHash, g3, err) && !g3.parts[0].hasMaterial && g3.st.materialsRead == 0);
+}
+
 int main() {
-    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton(); testNudSkinnedType1(); testAnimation(); test16bit(); testAnmToClip(); testAnmProperties();
+    testBC1(); testBC3Alpha(); testLevelSizes(); testCipher(); testXfbin(); testSkeleton(); testNudSkinnedType1(); testAnimation(); test16bit(); testAnmToClip(); testAnmProperties(); testGameModel();
     printf("engine asset tests: %s (%d gagal)\n", fails ? "GAGAL" : "LULUS", fails);
     return fails ? 1 : 0;
 }

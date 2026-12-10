@@ -88,6 +88,21 @@ fun GraphicsScreen(state: AppState) {
                 r.optString("error").takeIf { it.isNotEmpty() }?.let { KeyValue("Error", it, Nsc.Bad) }
             }
         }
+        Panel(title = "Penampil file game (milik Anda)") {
+            Text(
+                "Membuka model karakter (data/spc/*bod1.xfbin) dan arena (data/stage) langsung dari arsip CPK di folder " +
+                    "NSConnection Anda, lewat engine native ARM64 + Vulkan. Pose diam (bind pose), tanpa animasi dan tanpa gameplay. " +
+                    "Tekstur hanya dipasang bila hash materialnya cocok dengan tekstur di file yang sama; selain itu bagian " +
+                    "tampil abu-abu. Tidak ada yang disalin atau diekstrak ke penyimpanan.",
+                style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim,
+            )
+            val hasTree = prefs.gameTreeUri != null
+            NscButton("Buka penampil file game", enabled = hasTree && !running, onClick = {
+                state.services.drivers.runtimeIntent(prefs.selectedDriver, mode = 2)?.let { ctx.startActivity(it) }
+                    ?: run { status = "Driver terpilih tidak valid." }
+            })
+            if (!hasTree) Text("Pilih folder NSConnection dulu di menu Folder Game.", color = Nsc.Warn)
+        }
         Panel(title = "Runtime engine: adegan dan aset") {
             Text(
                 "Mode duel memakai sistem pertarungan generik engine (gerak, dash, lompat, combo, tahan, energi, skill proyektil, " +
