@@ -164,12 +164,23 @@ jobs:
             -Pnsc.versionName=0.2.${{ github.run_number }} \
             -Pnsc.ndkJobs=1 2>&1 | tee ci-out/build.log
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-sdk34
+
       - name: Launcher tests + screenshots (Robolectric)
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace testDebugUnitTest \
-            -Pnsc.versionCode=${{ github.run_number }} \
-            -Pnsc.versionName=0.2.${{ github.run_number }} 2>&1 | tee ci-out/unit-tests.log
+          # Robolectric downloads its Android image from Maven Central, which sometimes answers 429. Only that is retried.
+          for try in 1 2 3 4; do
+            if gradle --no-daemon --stacktrace testDebugUnitTest \
+              -Pnsc.versionCode=${{ github.run_number }} \
+              -Pnsc.versionName=0.2.${{ github.run_number }} 2>&1 | tee ci-out/unit-tests.log; then exit 0; fi
+            grep -q "Failed to fetch maven artifact" ci-out/unit-tests.log || exit 1
+            echo "Maven Central menolak unduhan; coba lagi ($try)"; sleep $((try * 45))
+          done
+          exit 1
 
       - name: Collect outputs
         if: success()
