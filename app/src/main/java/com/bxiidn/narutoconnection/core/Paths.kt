@@ -13,6 +13,7 @@ class Paths(ctx: Context) {
     val arm64Module = dir(prepared, "arm64")      // tempat libnsc_game.so + manifest.json
     val config = dir(root, "config")              // grafis, kontrol, input
     val controls = dir(config, "controls")
+    val background = File(config, "background.img") // gambar latar pilihan pengguna (hanya di perangkat)
     val saves = dir(root, "saves")                // profil save game
     val saveBackups = dir(saves, "_backup")
     val mods = dir(root, "mods")                  // paket mod yang diimpor

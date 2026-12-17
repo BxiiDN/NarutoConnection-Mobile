@@ -316,6 +316,72 @@ SelfTestResult rendererSelfTest(PFN_vkGetInstanceProcAddr gipa, const RenderSett
         int edgesOn = soft("fxaaOn");
         j.kvi("fxaaEdgeOff", edgesOff).kvi("fxaaEdgeOn", edgesOn);
         check(edgesOn > edgesOff * 2, "fxaa");
+        // Sharpening: a soft grey step must get steeper (adaptive), a flat area must not change.
+        {
+            std::vector<uint8_t> ramp(16 * 4);
+            for (int k = 0; k < 16; ++k) { uint8_t v = k < 7 ? 90 : k > 8 ? 160 : k == 7 ? 112 : 138; for (int q = 0; q < 3; ++q) ramp[size_t(k * 4 + q)] = v; ramp[size_t(k * 4 + 3)] = 255; }
+            GpuTexture rampT;
+            check(r.uploadRgba(ramp.data(), 16, 1, rampT, err), "sharpenTexture");
+            DrawItem rd{&m, &rampT, {}, {1, 1, 1, 1}, -1, &opaqueM};
+            mat4Identity(rd.model);
+            auto slope = [&](const char *what, int &flat) {
+                int best = 0; flat = -1;
+                if (!r.drawScene(fb, {rd}, err) || !r.readback(img, err)) { check(false, what); return 0; }
+                uint32_t y = uint32_t(oy) + oh / 2;
+                for (uint32_t x = uint32_t(ox) + ow / 4; x + 1 < uint32_t(ox) + ow * 3 / 4; ++x)
+                    best = std::max(best, std::abs(int(px(img, W, x + 1, y)[1]) - int(px(img, W, x, y)[1])));
+                flat = px(img, W, uint32_t(ox) + ow * 2 / 5, y)[1];
+                return best;
+            };
+            int flat0, flat1;
+            check(r.applySettings(sf, err), "sharpenOffApply");
+            int s0 = slope("sharpenOff", flat0);
+            RenderSettings sh = sf; sh.sharpen = 1.0f;
+            check(r.applySettings(sh, err), "sharpenApply");
+            int s1b = slope("sharpenOn", flat1);
+            j.kvi("sharpenSlopeOff", s0).kvi("sharpenSlopeOn", s1b);
+            check(s1b > s0 && std::abs(flat0 - flat1) <= 2, "sharpen");
+            sh.fxaa = true;
+            check(r.applySettings(sh, err) && r.drawScene(fb, {rd}, err), "sharpenWithFxaa");
+            r.destroy(rampT);
+        }
+        // Anisotropic filtering: mip 0 is red, every smaller mip green. On a floor seen at a grazing angle isotropic
+        // filtering falls back to the small mips (green); 16x keeps far more of mip 0.
+        j.kvi("maxAnisotropy", r.device().maxAnisotropy);
+        if (r.device().maxAnisotropy > 1) {
+            NutTexture at; at.width = 512; at.height = 512;   // dense enough to be minified at this distance
+            at.format = TexFormat::RGBA8; at.dataOffset = 0;
+            std::vector<uint8_t> ad;
+            for (uint32_t e = 512, lvl = 0; e; e >>= 1, ++lvl) {
+                at.mipSizes.push_back(e * e * 4);
+                for (uint32_t k = 0; k < e * e; ++k) { const uint8_t c[4] = {uint8_t(lvl ? 0 : 255), uint8_t(lvl ? 255 : 0), 0, 255}; ad.insert(ad.end(), c, c + 4); }
+            }
+            at.dataSize = uint32_t(ad.size());
+            std::vector<Vertex> uvV = fv;                                  // the shared floor has one constant UV
+            for (Vertex &x : uvV) { x.uv[0] = x.pos[0] / 10.0f + 0.5f; x.uv[1] = x.pos[2] / 10.0f + 0.5f; }
+            GpuMesh uvFloor;
+            check(r.uploadMesh(uvV, fi, uvFloor, err), "anisoMesh");
+            Material flatM; flatM.unlit = true; flatM.blend = BlendMode::Opaque;
+            SceneFrame fa; fa.lit = false;
+            float ea[3] = {0, 0.35f, 5.0f}, aa[3] = {0, 0, 0};
+            camera(fa, ea, aa);
+            auto redSum = [&](int level, const char *what) -> long {
+                RenderSettings sa = sf; sa.anisotropy = level;
+                GpuTexture t;
+                if (!r.applySettings(sa, err) || !r.uploadTexture(at, ad.data(), t, err)) { check(false, what); return 0; }
+                DrawItem d{&uvFloor, &t, {}, {1, 1, 1, 1}, -1, &flatM};
+                mat4Identity(d.model);
+                long n = 0;
+                if (!r.drawScene(fa, {d}, err) || !r.readback(img, err)) check(false, what);
+                else for (uint32_t y = 0; y < H; ++y) for (uint32_t x = 0; x < W; ++x) n += px(img, W, x, y)[0];
+                r.destroy(t);
+                return n;
+            };
+            long iso = redSum(1, "anisoOff"), ani = redSum(16, "anisoOn");
+            j.kvi("anisoRedOff", iso).kvi("anisoRedOn", ani);
+            check(ani > iso + iso / 5, "anisotropy");
+            r.destroy(uvFloor);
+        }
         // Full default pipeline (all effects on) still draws.
         check(r.applySettings(renderPreset(2), err) && r.drawScene(f, {fl, ca, glow}, err), "presetTinggi");
         r.destroy(floorM); r.destroy(casterM);

@@ -2,169 +2,132 @@ package com.bxiidn.narutoconnection.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.bxiidn.narutoconnection.core.FileUtil
-import com.bxiidn.narutoconnection.core.GraphicsCatalog
+import com.bxiidn.narutoconnection.core.GraphicsDraft
 import com.bxiidn.narutoconnection.ui.AppState
-import com.bxiidn.narutoconnection.ui.components.KeyValue
-import com.bxiidn.narutoconnection.ui.components.Level
-import com.bxiidn.narutoconnection.ui.components.NscButton
-import com.bxiidn.narutoconnection.ui.components.Panel
-import com.bxiidn.narutoconnection.ui.components.ScreenTitle
-import com.bxiidn.narutoconnection.ui.components.StatusPill
+import com.bxiidn.narutoconnection.ui.components.ApplyBar
+import com.bxiidn.narutoconnection.ui.components.Choice
+import com.bxiidn.narutoconnection.ui.components.HLine
+import com.bxiidn.narutoconnection.ui.components.ScreenFrame
+import com.bxiidn.narutoconnection.ui.components.Segments
+import com.bxiidn.narutoconnection.ui.components.SelectBox
+import com.bxiidn.narutoconnection.ui.components.SliderRow
+import com.bxiidn.narutoconnection.ui.components.ToggleRow
 import com.bxiidn.narutoconnection.ui.theme.Nsc
-import org.json.JSONObject
-import java.io.File
+import kotlin.math.roundToInt
+
+private const val NOT_YET = "belum ada"
 
 @Composable
 fun GraphicsScreen(state: AppState) {
     val prefs = state.services.prefs
-    val ctx = LocalContext.current
-    var rev by remember { mutableIntStateOf(0) }  // bump to recompose after a pref change
-    var running by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
-    var result by remember {
-        mutableStateOf(File(state.services.paths.reports, "selftest_latest.json").takeIf { it.isFile }
-            ?.let { runCatching { JSONObject(it.readText()) }.getOrNull() })
-    }
-    val shaderBytes = remember(rev, result) { state.services.paths.shaderCache.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenTitle("Grafis", "Opsi aktif disimpan dan dipakai renderer Vulkan native. Opsi terkunci belum punya implementasi.")
-        Panel(title = "Renderer Vulkan native") {
-            StatusPill("Renderer: tersedia (uji mandiri). Game: belum berjalan", Level.WARN)
-            Text(
-                "Renderer native (engine/render) membuat device Vulkan pada driver terpilih (Qualcomm bawaan atau Turnip), " +
-                    "merender ke target internal (render scale), lalu mem-blit ke viewport 16:10. Tekstur BC diunggah langsung " +
-                    "bila driver mendukung, selain itu didekode di CPU. Uji di bawah memakai geometri prosedural, bukan aset game.",
-                style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim,
-            )
-            Text("Shader/pipeline cache: ${state.services.paths.shaderCache.absolutePath} — ${FileUtil.human(shaderBytes)}",
-                style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                NscButton(if (running) "Menguji…" else "Uji renderer (driver terpilih)", enabled = !running, onClick = {
-                    running = true
-                    state.launch {
-                        val r = state.services.drivers.rendererSelfTest(prefs.selectedDriver) { status = it }
-                        result = r; running = false; status = ""; rev++
+    var saved by remember { mutableStateOf(GraphicsDraft.load(prefs)) }
+    var d by remember { mutableStateOf(saved) }
+    ScreenFrame(footer = {
+        ApplyBar(d != saved, { d = GraphicsDraft.DEFAULT.copy(aspect16x10 = d.aspect16x10) }, {
+            d.save(prefs); saved = GraphicsDraft.load(prefs); d = saved
+            state.toast("Disimpan. Dipakai saat engine atau penampil dibuka berikutnya.")
+        })
+    }) {
+        Text("Graphics Settings", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(16.dp))
+        Segments(GraphicsDraft.PRESETS.keys.toList() + GraphicsDraft.CUSTOM, d.presetName, { name ->
+            GraphicsDraft.PRESETS[name]?.let { d = it.copy(aspect16x10 = d.aspect16x10) } ?: state.toast("Ubah salah satu pengaturan di bawah untuk membuat preset Custom.")
+        })
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Section("A. Internal Resolution") {
+                    val steps = (listOf(0.5f, 0.6f, 0.67f, 0.75f, 0.85f, 1f) + d.renderScale).distinctBy { (it * 100).roundToInt() }.sorted()
+                    val sel = steps.first { (it * 100).roundToInt() == (d.renderScale * 100).roundToInt() }
+                    SelectBox(steps.map { Choice(it, internalSizeText(d, it)) }, sel, { d = d.copy(renderScale = it) })
+                    SliderRow("Internal Resolution Scale", "${(d.renderScale * 100).roundToInt()}%", d.renderScale, 0.5f..1f, steps = 9) {
+                        d = d.copy(renderScale = (it * 20).roundToInt() / 20f)
                     }
-                })
-                NscButton("Jalankan runtime engine (adegan uji)", enabled = !running, onClick = {
-                    state.services.drivers.runtimeIntent(prefs.selectedDriver)?.let { ctx.startActivity(it) }
-                        ?: run { status = "Driver terpilih tidak valid." }
-                })
-                if (status.isNotEmpty()) Text(status, color = Nsc.TextDim)
-            }
-            result?.let { r ->
-                StatusPill(if (r.optBoolean("pass")) "Uji renderer LULUS" else "Uji renderer GAGAL", if (r.optBoolean("pass")) Level.OK else Level.BAD)
-                KeyValue("Driver", r.optString("driverId"))
-                KeyValue("GPU", r.optString("gpu"))
-                KeyValue("Tekstur BC native", if (r.optBoolean("bcSupported")) "ya" else "tidak (dekode CPU)")
-                KeyValue("Target internal", "${r.optInt("internalW")}x${r.optInt("internalH")} (skala ${r.optDouble("renderScale")})")
-                KeyValue("FPS cap / 12 frame", "${r.optInt("fpsCap")} / ${"%.0f".format(r.optDouble("pacedMsFor12"))} ms")
-                KeyValue("FPS tanpa batas (uji)", "%.0f".format(r.optDouble("uncappedFps")))
-                KeyValue("Pipeline cache", "${r.optLong("pipelineCacheBytes")} byte")
-                r.optJSONArray("failed")?.takeIf { it.length() > 0 }?.let { KeyValue("Gagal", it.join(", "), Nsc.Bad) }
-                r.optString("error").takeIf { it.isNotEmpty() }?.let { KeyValue("Error", it, Nsc.Bad) }
-            }
-        }
-        Panel(title = "Penampil file game (milik Anda)") {
-            Text(
-                "Membuka model karakter (data/spc/*bod1.xfbin) dan arena (data/stage) langsung dari arsip CPK di folder " +
-                    "NSConnection Anda, lewat engine native ARM64 + Vulkan. Pose diam (bind pose), tanpa animasi dan tanpa gameplay. " +
-                    "Tekstur hanya dipasang bila hash materialnya cocok dengan tekstur di file yang sama; selain itu bagian " +
-                    "tampil abu-abu. Tidak ada yang disalin atau diekstrak ke penyimpanan.",
-                style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim,
-            )
-            val hasTree = prefs.gameTreeUri != null
-            NscButton("Buka penampil file game", enabled = hasTree && !running, onClick = {
-                state.services.drivers.runtimeIntent(prefs.selectedDriver, mode = 2)?.let { ctx.startActivity(it) }
-                    ?: run { status = "Driver terpilih tidak valid." }
-            })
-            if (!hasTree) Text("Pilih folder NSConnection dulu di menu Folder Game.", color = Nsc.Warn)
-        }
-        Panel(title = "Runtime engine: adegan dan aset") {
-            Text(
-                "Mode duel memakai sistem pertarungan generik engine (gerak, dash, lompat, combo, tahan, energi, skill proyektil, " +
-                    "serangan area, AI, kamera duel) dengan figur prosedural. Bukan karakter atau arena dari game.",
-                style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim,
-            )
-            @Composable
-            fun choice(label: String, options: List<String>, cur: Int, offset: Int = 0, set: (Int) -> Unit) {
-                Text(label, style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    options.forEachIndexed { k, o -> FilterChip(selected = cur == k + offset, onClick = { set(k + offset); rev++ }, label = { Text(o) }) }
+                }
+                HLine()
+                Section("B. Aspect Ratio & Frame Rate") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        SelectBox(listOf(Choice(true, "16:10"), Choice(false, "Full screen")), d.aspect16x10, { d = d.copy(aspect16x10 = it) }, Modifier.weight(1f))
+                        SelectBox(listOf(Choice(30, "30 FPS"), Choice(60, "60 FPS")), d.fpsCap, { d = d.copy(fpsCap = it) }, Modifier.weight(1f))
+                    }
+                }
+                HLine()
+                Section("C. Upscaling & Sharpening") {
+                    SelectBox(listOf(Choice(0, "Bilinear"), Choice(1, "AMD FSR", NOT_YET)), 0, {})
+                    SliderRow("Sharpening Strength", if (d.sharpen < 0.005f) "Off" else "${(d.sharpen * 100).roundToInt()}%", d.sharpen, 0f..1f, steps = 19) {
+                        d = d.copy(sharpen = (it * 20).roundToInt() / 20f)
+                    }
                 }
             }
-            val archetypes = listOf("Striker (cepat, combo 4)", "Brawler (berat, launcher)")
-            key(rev) {
-                choice("Mode awal", listOf("Terakhir", "Jelajah", "Duel"), prefs.runtimeMode, offset = -1) { prefs.runtimeMode = it }
-                choice("Pemain", archetypes, prefs.playerArchetype) { prefs.playerArchetype = it }
-                choice("Lawan", archetypes, prefs.opponentArchetype) { prefs.opponentArchetype = it }
-                choice("AI lawan", listOf("Mudah", "Normal", "Sulit"), prefs.aiLevel) { prefs.aiLevel = it }
-            }
-            val assetDir = state.services.paths.engineAssets
-            val files = remember(rev) {
-                assetDir.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("obj", "tga", "wav") }
-                    .map { it.relativeTo(assetDir).path }.sorted().toList()
-            }
-            Text("Aset milik pengguna (${assetDir.absolutePath}): OBJ dimuat sebagai properti adegan jelajah (maks. 3, TGA bernama sama " +
-                "sebagai tekstur); sfx/hit.wav, sfx/block.wav, sfx/skill.wav, sfx/ko.wav dipakai sebagai suara duel. " +
-                "Hanya taruh file yang Anda berhak pakai.", style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim)
-            if (files.isEmpty()) Text("Belum ada file OBJ/TGA/WAV.", color = Nsc.TextDim)
-            files.take(30).forEach { KeyValue(it.substringAfterLast('.').uppercase(), it) }
-            NscButton("Muat ulang daftar", onClick = { rev++ })
-            val last = remember(rev) {
-                File(state.services.paths.reports, "runtime_latest.json").takeIf { it.isFile }
-                    ?.let { runCatching { JSONObject(it.readText()).optJSONObject("last") }.getOrNull() }
-            }
-            last?.optJSONObject("checks")?.let { c ->
-                val names = c.keys().asSequence().toList()
-                val ok = names.count { c.optBoolean(it) }
-                StatusPill("Uji interaktif terakhir: $ok/${names.size} komponen teramati", if (ok == names.size) Level.OK else Level.WARN)
-                names.filter { !c.optBoolean(it) }.takeIf { it.isNotEmpty() }?.let { KeyValue("Belum teramati", it.joinToString(", "), Nsc.Warn) }
-            }
-        }
-        Panel(title = "Opsi") {
-            GraphicsCatalog.options.forEach { o ->
-                Column(Modifier.fillMaxWidth().background(Nsc.PanelHi.copy(alpha = 0.6f), RoundedCornerShape(10.dp)).padding(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(o.label, style = MaterialTheme.typography.titleMedium)
-                        StatusPill(if (o.available) "Aktif" else "Terkunci", if (o.available) Level.OK else Level.WARN)
+            Box(Modifier.padding(horizontal = 25.dp).width(1.dp).fillMaxHeight().background(Nsc.Line))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.weight(1f)) { Section("D. Texture Quality") {
+                        SelectBox(listOf(Choice(0, "Low"), Choice(1, "Medium"), Choice(2, "High")), d.textureQuality, { d = d.copy(textureQuality = it) })
+                    } }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Anisotropic Filtering", color = Nsc.TextDim, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal)
+                        SelectBox(listOf(1, 2, 4, 8, 16).map { Choice(it, if (it == 1) "Off" else "${it}x") }, d.anisotropy, { d = d.copy(anisotropy = it) })
                     }
-                    if (o.available && o.choices.size > 1) {
-                        val cur = remember(rev) { GraphicsCatalog.current(o.id, prefs) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            o.choices.forEach { c ->
-                                FilterChip(selected = cur == c, onClick = { GraphicsCatalog.apply(o.id, c, prefs); rev++ }, label = { Text(c) })
-                            }
+                }
+                HLine()
+                Section("E. Anti-Aliasing") {
+                    SelectBox(listOf(Choice(false, "Off"), Choice(true, "FXAA")), d.fxaa, { d = d.copy(fxaa = it) })
+                }
+                HLine()
+                Section("F. Effects") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Labeled("Shadow Quality", Modifier.weight(1f)) {
+                            SelectBox(listOf("Off", "Low", "Medium", "High").mapIndexed { i, s -> Choice(i, s) }, d.shadowQuality, { d = d.copy(shadowQuality = it) })
                         }
-                    } else {
-                        Text("Pilihan: ${o.choices.joinToString(" / ")}", color = Nsc.TextDim, style = MaterialTheme.typography.bodyMedium)
+                        Labeled("Particle Effects", Modifier.weight(1f)) {
+                            SelectBox(listOf("Low", "Medium", "High").mapIndexed { i, s -> Choice(i, s) }, d.effectsQuality, { d = d.copy(effectsQuality = it) })
+                        }
                     }
-                    Text(o.reason, color = if (o.available) Nsc.TextDim else Nsc.Warn, style = MaterialTheme.typography.bodyMedium)
+                    val toggles: List<Pair<String, Boolean?>> = listOf("Bloom" to d.bloom) + GraphicsDraft.NOT_IMPLEMENTED.map { it to null }
+                    toggles.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            pair.forEach { (label, v) -> ToggleRow(label, v == true, Modifier.weight(1f), locked = v == null) { d = d.copy(bloom = it) } }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    Text("Opsi bergembok belum ada di renderer native, jadi belum bisa dinyalakan.", color = Nsc.TextDim, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    content()
+}
+
+@Composable
+private fun Labeled(label: String, modifier: Modifier, content: @Composable () -> Unit) = Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(label, color = Nsc.TextDim, style = MaterialTheme.typography.labelLarge)
+    content()
 }

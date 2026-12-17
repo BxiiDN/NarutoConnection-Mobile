@@ -28,7 +28,6 @@ import com.bxiidn.narutoconnection.ui.AppState
 import com.bxiidn.narutoconnection.ui.components.Level
 import com.bxiidn.narutoconnection.ui.components.NscButton
 import com.bxiidn.narutoconnection.ui.components.Panel
-import com.bxiidn.narutoconnection.ui.components.ScreenTitle
 import com.bxiidn.narutoconnection.ui.components.StatusPill
 import com.bxiidn.narutoconnection.ui.theme.Nsc
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +52,7 @@ fun ModsScreen(state: AppState) {
     }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(0.6f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ScreenTitle("Mods", "Paket .nsc/.ensc/.zip diekstrak ke penyimpanan aplikasi. File asli game tidak pernah diubah.")
+            Text("Paket .nsc/.ensc/.zip diekstrak ke penyimpanan aplikasi. File asli game tidak pernah diubah.", color = Nsc.TextDim, style = MaterialTheme.typography.bodyMedium)
             Panel(title = "Urutan pemuatan (atas dimuat dulu, bawah menang saat konflik)") {
                 if (mods.isEmpty()) Text("Belum ada mod.", color = Nsc.TextDim)
                 mods.forEach { m ->

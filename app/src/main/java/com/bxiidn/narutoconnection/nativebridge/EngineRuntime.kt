@@ -13,6 +13,7 @@ object EngineRuntime {
         shadowQuality: Int, fxaa: Boolean, bloom: Boolean, effectsQuality: Int,
         savePath: String, modOverlayPath: String, assetDir: String,
         startMode: Int, playerArchetype: Int, opponentArchetype: Int, aiLevel: Int,
+        anisotropy: Int, sharpen: Float,
     ): String
     @JvmStatic external fun nativeSurface(surface: Surface?, width: Int, height: Int)
     @JvmStatic external fun nativePause(paused: Boolean)

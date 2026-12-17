@@ -10,6 +10,50 @@ permissions:
   contents: write
 
 jobs:
+  recomp-x64:
+    # Static recompiler, part 1: the original x86-64 bytes of the project's own test program are the reference.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-18 lld-18 llvm-18 > /dev/null
+          sudo apt-get install -y -qq python3-pip > /dev/null
+          pip install --break-system-packages --quiet capstone==5.0.3 pefile==2024.8.26
+      - name: Recompile x86-64 -> C and compare with the original on x86-64
+        run: |
+          set -o pipefail
+          export PATH=/usr/lib/llvm-18/bin:$PATH
+          mkdir -p recomp-bundle
+          tools/recomp/ci/make_bundle.sh "$PWD/recomp-bundle" 2>&1 | tee recomp-bundle/recomp-x64.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recomp-bundle
+          path: recomp-bundle/
+
+  recomp-arm64:
+    # Part 2: the recompiled code runs on a real ARM64 CPU and must give the same output, line by line.
+    needs: recomp-x64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: recomp-bundle
+          path: recomp-bundle
+      - name: Run the recompiled code on aarch64
+        run: |
+          set -o pipefail
+          tools/recomp/ci/run_bundle.sh "$PWD/recomp-bundle" 2>&1 | tee recomp-arm64.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recomp-arm64-log
+          path: recomp-arm64.log
+
   native-arm64:
     # Runs the native parser + Vulkan probe code on a real ARM64 (aarch64) CPU.
     runs-on: ubuntu-24.04-arm
@@ -112,22 +156,39 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
-      - name: Build release APK (1 native job first, as on the 8 GB laptop)
+      - name: Build debug + release APK (arm64-v8a, 1 native job)
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace --continue assembleRelease \
+          gradle --no-daemon --stacktrace assembleDebug assembleRelease \
             -Pnsc.versionCode=${{ github.run_number }} \
-            -Pnsc.versionName=0.1.${{ github.run_number }}-engine \
+            -Pnsc.versionName=0.2.${{ github.run_number }} \
             -Pnsc.ndkJobs=1 2>&1 | tee ci-out/build.log
+
+      - name: Launcher tests + screenshots (Robolectric)
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace testDebugUnitTest \
+            -Pnsc.versionCode=${{ github.run_number }} \
+            -Pnsc.versionName=0.2.${{ github.run_number }} 2>&1 | tee ci-out/unit-tests.log
 
       - name: Collect outputs
         if: success()
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/NarutoConnection-0.1.${{ github.run_number }}-arm64.apk
-          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
-          unzip -l dist/*.apk | grep -E 'lib/arm64-v8a/' | tee ci-out/native-libs.txt
-          ls -la dist
+          V=0.2.${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk dist/NarutoConnection-$V-arm64-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/NarutoConnection-$V-arm64-debug.apk
+          # Only arm64-v8a, signed, and nothing that looks like game data.
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          for a in dist/*.apk; do
+            "$BT/apksigner" verify --print-certs "$a" | head -2
+            "$BT/aapt2" dump badging "$a" | grep -E "^package|native-code"
+            test "$(unzip -Z1 "$a" | grep '^lib/' | cut -d/ -f2 | sort -u)" = "arm64-v8a"
+            if unzip -Z1 "$a" | grep -iE '\.(exe|dll|cpk|xfbin|usm|awb)$'; then echo "file game di APK"; exit 1; fi
+          done 2>&1 | tee ci-out/apk-check.txt
+          test ${PIPESTATUS[0]} -eq 0
+          (cd dist && sha256sum *.apk | tee SHA256SUMS.txt)
+          unzip -l dist/*release.apk | grep -E 'lib/arm64-v8a/' | tee ci-out/native-libs.txt
 
       - name: Resource summary
         if: always()
@@ -135,17 +196,35 @@ jobs:
           awk 'NR>0{ if($2>m) m=$2; if(d==""||$3<d) d=$3 } END{ print "peak_used_ram_mb=" m "  min_free_disk_mb=" d }' ci-out/resources.log | tee ci-out/resource-summary.txt
 
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launcher-screenshots
+          path: app/build/screenshots/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-logs
+          path: ci-out/
+      - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: NarutoConnection-apk
-          path: dist/
+          name: NarutoConnection-release-apk
+          path: |
+            dist/*-release.apk
+            dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: NarutoConnection-debug-apk
+          path: dist/*-debug.apk
 
       - name: Publish pre-release
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: NarutoConnection Mobile 0.1.${{ github.run_number }} (launcher + runtime engine, belum bisa main)
+          name: NarutoConnection Mobile 0.2.${{ github.run_number }} (launcher + engine, game belum bisa dimainkan)
           prerelease: true
           body_path: docs/RELEASE_NOTES.md
           files: |

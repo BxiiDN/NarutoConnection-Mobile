@@ -668,7 +668,8 @@ JFN() jstring JNICALL JCLS(nativeStart)(JNIEnv *env, jclass, jboolean custom, js
                                         jint fpsCap, jint mipSkip, jboolean aspect, jboolean thermalAuto,
                                         jint shadowQuality, jboolean fxaa, jboolean bloom, jint effectsQuality,
                                         jstring savePath, jstring overlayPath, jstring assetDir,
-                                        jint startMode, jint playerArch, jint opponentArch, jint aiLevel) {
+                                        jint startMode, jint playerArch, jint opponentArch, jint aiLevel,
+                                        jint anisotropy, jfloat sharpen) {
     if (g_rt) return env->NewStringUTF("");
     vkprobe::Request q;
     q.custom = custom == JNI_TRUE; q.nativeLibDir = str(env, nativeLibDir); q.driverDir = str(env, driverDir);
@@ -691,6 +692,7 @@ JFN() jstring JNICALL JCLS(nativeStart)(JNIEnv *env, jclass, jboolean custom, js
         default: rt->user.shadowMapSize = 2048; rt->user.shadowPcf = 2; break;
     }
     rt->user.fxaa = fxaa == JNI_TRUE; rt->user.bloom = bloom == JNI_TRUE;
+    rt->user.anisotropy = std::clamp<int>(anisotropy, 1, 16); rt->user.sharpen = std::clamp<float>(sharpen, 0.0f, 1.0f);
     const float dens[3] = {0.35f, 0.7f, 1.0f};
     rt->effects = dens[std::clamp<int>(effectsQuality, 0, 2)];
     rt->savePath = str(env, savePath); rt->overlayPath = str(env, overlayPath); rt->assetDir = str(env, assetDir);

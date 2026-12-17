@@ -2,13 +2,32 @@ package com.bxiidn.narutoconnection.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.StatFs
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import com.bxiidn.narutoconnection.ui.components.BottomBar
+import com.bxiidn.narutoconnection.ui.components.NscIcons
+import com.bxiidn.narutoconnection.ui.components.ScreenFrame
+import com.bxiidn.narutoconnection.ui.components.UsageBar
+import java.text.DateFormat
+import java.util.Date
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -57,28 +76,128 @@ fun SetupScreen(state: AppState) {
     }
     val r = state.report
     val p = state.progress
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenTitle("Folder Game", "File sumber di NSConnection hanya dibaca. Hasil persiapan, konfigurasi, cache, save, dan mods disimpan terpisah di penyimpanan aplikasi.")
-        Panel(title = "Izin folder") {
-            val granted = prefs.gameTreeUri?.let { u -> ctx.contentResolver.persistedUriPermissions.any { it.uri.toString() == u && it.isReadPermission } } == true
-            KeyValue("Folder", prefs.gameTreeUri?.let { Uri.decode(it).substringAfterLast("tree/") } ?: "Belum dipilih")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusPill(if (granted) "Izin baca tersimpan" else "Belum ada izin", if (granted) Level.OK else Level.BAD)
+    var details by remember { mutableStateOf(false) }
+    var listing by remember { mutableStateOf(false) }
+    val granted = remember(prefs.gameTreeUri, r) { prefs.gameTreeUri?.let { u -> ctx.contentResolver.persistedUriPermissions.any { it.uri.toString() == u && it.isReadPermission } } == true }
+    val canScan = prefs.gameTreeUri != null && p == null
+    ScreenFrame(footer = {
+        BottomBar(left = {
+            Text(
+                if (r == null) "Belum pernah di-scan" else "Scan terakhir: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.optLong("finishedAt"))),
+                color = Nsc.TextDim, style = MaterialTheme.typography.labelLarge,
+            )
+        }, right = { if (r != null) NscButton(if (details) "Hide Details" else "Show Details", { details = !details }, height = 42.dp) })
+    }) {
+        ScreenTitle("Game Files")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 18.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            PathCard("Game Installation Directory", prefs.gameTreeUri?.let(::treePath) ?: "Belum dipilih",
+                if (prefs.gameTreeUri != null && !granted) "Izin baca hilang. Pilih ulang foldernya." else null) {
+                NscButton(if (prefs.gameTreeUri == null) "Choose Directory" else "Change Directory", { picker.launch(Uri.parse(NSC_INITIAL)) }, tint = true, enabled = p == null)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                NscButton("Pilih folder NSConnection", { picker.launch(Uri.parse(NSC_INITIAL)) }, primary = prefs.gameTreeUri == null)
-                NscButton("Scan ulang", { state.startScan(false) }, enabled = prefs.gameTreeUri != null && p == null)
-                NscButton("Scan penuh (hash semua data)", { state.startScan(true) }, enabled = prefs.gameTreeUri != null && p == null)
-                if (p != null) NscButton("Batal", { state.cancelScan() })
+            PathCard("Game Executable", r?.optString("exePath")?.ifEmpty { null } ?: if (r == null) "Belum di-scan" else "NSUNSC.exe tidak ditemukan", null) {
+                NscButton("Browse Game Files", { listing = true }, enabled = r != null)
             }
+            Panel(highlight = true) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Game Data Status", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    val (t, l) = dataStatus(r)
+                    if (p != null) StatusPill("Scanning", Level.INFO) else StatusPill(t, l)
+                }
+                if (p != null) {
+                    Progress(p.fraction, "${p.phase} — ${p.done}/${p.total}")
+                    Text(p.current, style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim, maxLines = 1)
+                    if (p.bytesTotal > 0) Text("${FileUtil.human(p.bytesDone)} / ${FileUtil.human(p.bytesTotal)}", color = Nsc.TextDim)
+                    NscButton("Cancel", { state.cancelScan() })
+                } else {
+                    val disk = remember { runCatching { StatFs(android.os.Environment.getDataDirectory().path).totalBytes }.getOrDefault(0L) }
+                    val bytes = r?.optLong("totalBytes") ?: 0L
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                        Text("Storage Usage", Modifier.weight(1f), color = Nsc.TextDim, style = MaterialTheme.typography.bodyLarge)
+                        Text(if (r == null) "-" else FileUtil.human(bytes), style = MaterialTheme.typography.titleMedium)
+                        Text(" / ${FileUtil.human(disk)}", color = Nsc.TextDim, style = MaterialTheme.typography.titleMedium)
+                    }
+                    UsageBar(if (disk > 0) (bytes.toDouble() / disk).toFloat() else 0f)
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(26.dp),
+                    ) {
+                        Text("File Information", Modifier.weight(1f), color = Nsc.TextDim)
+                        Fact("Files", r?.optInt("fileCount")?.toString() ?: "-")
+                        Fact("Archives", if (r == null) "-" else "${r.optInt("cpkValid")}/${r.optJSONArray("cpk")?.length() ?: 0} valid")
+                        Fact("Entries", r?.optLong("cpkEntriesTotal")?.toString() ?: "-")
+                        Fact("ARM64 Module", if (r?.optJSONObject("arm64Module")?.optBoolean("valid") == true) "Valid" else "Belum ada")
+                    }
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        NscButton("Verify Files", { state.startScan(false) }, primary = true, enabled = canScan, icon = NscIcons.Check, height = 46.dp)
+                        NscButton("Deep Verify (SHA-256)", { state.startScan(true) }, enabled = canScan, height = 46.dp)
+                    }
+                    Text("Folder game hanya dibaca dan tidak pernah diubah. Bila ada file rusak, perbaiki lewat Steam di PC lalu salin ulang.",
+                        color = Nsc.TextDim, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (details && r != null) ReportPanels(r)
         }
-        if (p != null) Panel(title = "Progres scan") {
-            Progress(p.fraction, "${p.phase} — ${p.done}/${p.total}")
-            Text(p.current, style = MaterialTheme.typography.bodyMedium, color = Nsc.TextDim, maxLines = 1)
-            if (p.bytesTotal > 0) Text("${FileUtil.human(p.bytesDone)} / ${FileUtil.human(p.bytesTotal)}", color = Nsc.TextDim)
-        }
-        if (r != null) ReportPanels(r)
     }
+    if (listing && r != null) FileListDialog(r) { listing = false }
+}
+
+/** "primary:NSConnection" tree URI -> a readable path. */
+fun treePath(uri: String): String {
+    val id = Uri.decode(uri).substringAfterLast("tree/")
+    return if (id.startsWith("primary:")) "/storage/emulated/0/" + id.removePrefix("primary:") else "/storage/" + id.replaceFirst(":", "/")
+}
+
+/** State of the files only. Whether the game can run is a separate question (see Home). */
+private fun dataStatus(r: JSONObject?): Pair<String, Level> {
+    if (r == null) return "Not scanned" to Level.WARN
+    val total = r.optJSONArray("cpk")?.length() ?: 0
+    val ok = r.optInt("cpkValid")
+    val exe = r.optJSONObject("pe")?.optBoolean("valid") == true
+    return when {
+        exe && total > 0 && ok == total -> "Files verified" to Level.OK
+        ok > 0 || exe -> "Incomplete" to Level.WARN
+        else -> "Not found" to Level.BAD
+    }
+}
+
+@Composable
+private fun PathCard(label: String, value: String, warning: String?, action: @Composable () -> Unit) {
+    Panel {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, color = Nsc.TextDim, style = MaterialTheme.typography.bodyLarge)
+                Text(value, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (warning != null) Text(warning, color = Nsc.Warn, style = MaterialTheme.typography.bodyMedium)
+            }
+            action()
+        }
+    }
+}
+
+@Composable
+private fun Fact(k: String, v: String) = Row {
+    Text("$k: ", color = Nsc.TextDim)
+    Text(v, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp))
+}
+
+/** Read-only list of what the last scan found. */
+@Composable
+private fun FileListDialog(r: JSONObject, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close, containerColor = Nsc.Panel, confirmButton = { TextButton(close) { Text("Tutup") } },
+        title = { Text("File game yang ditemukan") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (key in listOf("executables", "dlls", "cpk")) {
+                    val a = r.optJSONArray(key) ?: continue
+                    for (i in 0 until a.length()) a.getJSONObject(i).let { o ->
+                        Row { Text(o.optString("path"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(FileUtil.human(o.optLong("size")), color = Nsc.TextDim, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable

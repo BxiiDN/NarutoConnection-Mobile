@@ -196,6 +196,8 @@ class DriverManager(private val ctx: Context, private val paths: Paths, private 
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_PLAYER, prefs.playerArchetype)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_OPPONENT, prefs.opponentArchetype)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_AI, prefs.aiLevel)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_ANISO, prefs.anisotropy)
+            .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_SHARPEN, prefs.sharpen)
             .putExtra(com.bxiidn.narutoconnection.engine.EngineActivity.EXTRA_REPORT, File(paths.reports, "runtime_latest.json").absolutePath)
     }
 

@@ -1,0 +1,12 @@
+{
+  "schema": 1, "startedAt": 1796000000000, "finishedAt": 1796000042000, "elapsedMs": 42000, "fullHash": false,
+  "fileCount": 1450, "dirCount": 901, "totalBytes": 34789235097,
+  "executables": [{"path": "NSUNSC.exe", "size": 39950848}], "dlls": [{"path": "steam_api.dll", "size": 265000}],
+  "exePath": "NSUNSC.exe", "exeSize": 39950848, "exeSha256": "0000000000000000000000000000000000000000000000000000000000000000", "knownBuild": "data contoh untuk uji",
+  "pe": {"valid": true, "machineName": "AMD64 (x86-64)", "format": "PE32+", "fileVersion": "1.0.0.0", "productVersion": "1.0.0.0"},
+  "cpk": [{"path": "data/launch/data1.cpk", "size": 9000000000, "valid": true, "entries": 8514}, {"path": "data/launch/dataRegion.cpk", "size": 2000000000, "valid": true, "entries": 8585}],
+  "cpkValid": 2, "cpkEntriesTotal": 17099, "assetProbe": [], "missingEssentials": [], "referenceManifest": "",
+  "arm64Module": {"valid": false, "reason": "Modul game ARM64 (libnsc_game.so) belum ada.", "expectedPath": "files/prepared/arm64/libnsc_game.so"},
+  "ready": false, "warnings": [],
+  "blockers": ["Executable adalah kode Windows x86-64; tidak dapat dieksekusi langsung oleh CPU ARM64 tanpa modul hasil rekompilasi.", "Modul game ARM64 (libnsc_game.so) belum ada."]
+}

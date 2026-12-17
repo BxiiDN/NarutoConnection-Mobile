@@ -40,6 +40,7 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
         const val EXTRA_BLOOM = "bloom"; const val EXTRA_EFFECTS = "effects"; const val EXTRA_SAVE = "save"
         const val EXTRA_OVERLAY = "overlay"; const val EXTRA_ASSETS = "assets"; const val EXTRA_MODE = "mode"
         const val EXTRA_PLAYER = "player"; const val EXTRA_OPPONENT = "opponent"; const val EXTRA_AI = "ai"
+        const val EXTRA_ANISO = "aniso"; const val EXTRA_SHARPEN = "sharpen"
     }
     private lateinit var overlay: TextView
     private lateinit var pad: PadView
@@ -94,6 +95,7 @@ class EngineActivity : Activity(), SurfaceHolder.Callback {
             i.getIntExtra(EXTRA_EFFECTS, 1), i.getStringExtra(EXTRA_SAVE) ?: File(filesDir, "runtime_state.txt").absolutePath,
             i.getStringExtra(EXTRA_OVERLAY) ?: "", i.getStringExtra(EXTRA_ASSETS) ?: "",
             i.getIntExtra(EXTRA_MODE, 1), i.getIntExtra(EXTRA_PLAYER, 0), i.getIntExtra(EXTRA_OPPONENT, 1), i.getIntExtra(EXTRA_AI, 1),
+            i.getIntExtra(EXTRA_ANISO, 1), i.getFloatExtra(EXTRA_SHARPEN, 0f),
         )
         pad.fightMode = i.getIntExtra(EXTRA_MODE, 1) == 1
         started = startError.isEmpty()

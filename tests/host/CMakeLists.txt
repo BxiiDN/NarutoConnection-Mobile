@@ -52,9 +52,10 @@ if(Vulkan_FOUND AND GLSLC AND Python3_FOUND)
     COMMAND ${GLSLC} -O --target-env=vulkan1.0 ${ENGINE}/shaders/blur.frag -o ${GEN}/blur.frag.spv
     COMMAND ${GLSLC} -O --target-env=vulkan1.0 ${ENGINE}/shaders/composite.frag -o ${GEN}/composite.frag.spv
     COMMAND ${GLSLC} -O --target-env=vulkan1.0 ${ENGINE}/shaders/fxaa.frag -o ${GEN}/fxaa.frag.spv
+    COMMAND ${GLSLC} -O --target-env=vulkan1.0 ${ENGINE}/shaders/sharpen.frag -o ${GEN}/sharpen.frag.spv
     COMMAND ${Python3_EXECUTABLE} ${ENGINE}/shaders/embed_spv.py ${GEN}/engine_spv.h
-            mesh_vert_spv=${GEN}/mesh.vert.spv mesh_frag_spv=${GEN}/mesh.frag.spv shadow_vert_spv=${GEN}/shadow.vert.spv particle_vert_spv=${GEN}/particle.vert.spv particle_frag_spv=${GEN}/particle.frag.spv post_vert_spv=${GEN}/post.vert.spv bright_frag_spv=${GEN}/bright.frag.spv blur_frag_spv=${GEN}/blur.frag.spv composite_frag_spv=${GEN}/composite.frag.spv fxaa_frag_spv=${GEN}/fxaa.frag.spv
-    DEPENDS ${ENGINE}/shaders/mesh.vert ${ENGINE}/shaders/mesh.frag ${ENGINE}/shaders/shadow.vert ${ENGINE}/shaders/particle.vert ${ENGINE}/shaders/particle.frag ${ENGINE}/shaders/post.vert ${ENGINE}/shaders/bright.frag ${ENGINE}/shaders/blur.frag ${ENGINE}/shaders/composite.frag ${ENGINE}/shaders/fxaa.frag ${ENGINE}/shaders/frame.glsl ${ENGINE}/shaders/embed_spv.py)
+            mesh_vert_spv=${GEN}/mesh.vert.spv mesh_frag_spv=${GEN}/mesh.frag.spv shadow_vert_spv=${GEN}/shadow.vert.spv particle_vert_spv=${GEN}/particle.vert.spv particle_frag_spv=${GEN}/particle.frag.spv post_vert_spv=${GEN}/post.vert.spv bright_frag_spv=${GEN}/bright.frag.spv blur_frag_spv=${GEN}/blur.frag.spv composite_frag_spv=${GEN}/composite.frag.spv fxaa_frag_spv=${GEN}/fxaa.frag.spv sharpen_frag_spv=${GEN}/sharpen.frag.spv
+    DEPENDS ${ENGINE}/shaders/mesh.vert ${ENGINE}/shaders/mesh.frag ${ENGINE}/shaders/shadow.vert ${ENGINE}/shaders/particle.vert ${ENGINE}/shaders/particle.frag ${ENGINE}/shaders/post.vert ${ENGINE}/shaders/bright.frag ${ENGINE}/shaders/blur.frag ${ENGINE}/shaders/composite.frag ${ENGINE}/shaders/fxaa.frag ${ENGINE}/shaders/sharpen.frag ${ENGINE}/shaders/frame.glsl ${ENGINE}/shaders/embed_spv.py)
     add_executable(test_renderer test_renderer.cpp ${ENGINE}/render/renderer.cpp ${ENGINE}/render/selftest.cpp ${ENGINE}/anim/animation.cpp
         ${ENGINE}/asset/texdecode.cpp ${ENGINE}/asset/ntp3.cpp ${NSCORE}/io.cpp ${GEN}/engine_spv.h)
     target_include_directories(test_renderer PRIVATE ${CPPROOT} ${GEN} ${Vulkan_INCLUDE_DIRS})

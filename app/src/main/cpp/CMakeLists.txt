@@ -45,9 +45,10 @@ add_custom_command(OUTPUT ${NSC_GEN}/engine_spv.h
     COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/blur.frag -o ${NSC_GEN}/blur.frag.spv
     COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/composite.frag -o ${NSC_GEN}/composite.frag.spv
     COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/fxaa.frag -o ${NSC_GEN}/fxaa.frag.spv
+    COMMAND ${NSC_GLSLC} -O --target-env=vulkan1.0 ${NSC_SHADERS}/sharpen.frag -o ${NSC_GEN}/sharpen.frag.spv
     COMMAND ${Python3_EXECUTABLE} ${NSC_SHADERS}/embed_spv.py ${NSC_GEN}/engine_spv.h
-            mesh_vert_spv=${NSC_GEN}/mesh.vert.spv mesh_frag_spv=${NSC_GEN}/mesh.frag.spv shadow_vert_spv=${NSC_GEN}/shadow.vert.spv particle_vert_spv=${NSC_GEN}/particle.vert.spv particle_frag_spv=${NSC_GEN}/particle.frag.spv post_vert_spv=${NSC_GEN}/post.vert.spv bright_frag_spv=${NSC_GEN}/bright.frag.spv blur_frag_spv=${NSC_GEN}/blur.frag.spv composite_frag_spv=${NSC_GEN}/composite.frag.spv fxaa_frag_spv=${NSC_GEN}/fxaa.frag.spv
-    DEPENDS ${NSC_SHADERS}/mesh.vert ${NSC_SHADERS}/mesh.frag ${NSC_SHADERS}/shadow.vert ${NSC_SHADERS}/particle.vert ${NSC_SHADERS}/particle.frag ${NSC_SHADERS}/post.vert ${NSC_SHADERS}/bright.frag ${NSC_SHADERS}/blur.frag ${NSC_SHADERS}/composite.frag ${NSC_SHADERS}/fxaa.frag ${NSC_SHADERS}/frame.glsl ${NSC_SHADERS}/embed_spv.py)
+            mesh_vert_spv=${NSC_GEN}/mesh.vert.spv mesh_frag_spv=${NSC_GEN}/mesh.frag.spv shadow_vert_spv=${NSC_GEN}/shadow.vert.spv particle_vert_spv=${NSC_GEN}/particle.vert.spv particle_frag_spv=${NSC_GEN}/particle.frag.spv post_vert_spv=${NSC_GEN}/post.vert.spv bright_frag_spv=${NSC_GEN}/bright.frag.spv blur_frag_spv=${NSC_GEN}/blur.frag.spv composite_frag_spv=${NSC_GEN}/composite.frag.spv fxaa_frag_spv=${NSC_GEN}/fxaa.frag.spv sharpen_frag_spv=${NSC_GEN}/sharpen.frag.spv
+    DEPENDS ${NSC_SHADERS}/mesh.vert ${NSC_SHADERS}/mesh.frag ${NSC_SHADERS}/shadow.vert ${NSC_SHADERS}/particle.vert ${NSC_SHADERS}/particle.frag ${NSC_SHADERS}/post.vert ${NSC_SHADERS}/bright.frag ${NSC_SHADERS}/blur.frag ${NSC_SHADERS}/composite.frag ${NSC_SHADERS}/fxaa.frag ${NSC_SHADERS}/sharpen.frag ${NSC_SHADERS}/frame.glsl ${NSC_SHADERS}/embed_spv.py)
 
 add_library(nscvkprobe SHARED
     jni_vkprobe.cpp

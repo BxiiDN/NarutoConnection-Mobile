@@ -29,7 +29,6 @@ import com.bxiidn.narutoconnection.ui.components.KeyValue
 import com.bxiidn.narutoconnection.ui.components.Level
 import com.bxiidn.narutoconnection.ui.components.NscButton
 import com.bxiidn.narutoconnection.ui.components.Panel
-import com.bxiidn.narutoconnection.ui.components.ScreenTitle
 import com.bxiidn.narutoconnection.ui.components.StatusPill
 import com.bxiidn.narutoconnection.ui.theme.Nsc
 import kotlinx.coroutines.Dispatchers
@@ -118,7 +117,7 @@ fun DiagnosticsScreen(state: AppState) {
     }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(0.55f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ScreenTitle("Diagnostik", "Tahap uji bertahap. Uji sintetis dipisahkan dari bukti gameplay.")
+            Text("Tahap uji bertahap. Uji sintetis dipisahkan dari bukti gameplay.", color = Nsc.TextDim, style = MaterialTheme.typography.bodyMedium)
             Panel(title = "Tahap uji") {
                 testStages(state).forEach { s ->
                     Column {

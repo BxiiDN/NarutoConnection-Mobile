@@ -124,6 +124,7 @@ bool Renderer::createDevice(ANativeWindow *window, std::string &err) {
     VkPhysicalDeviceFeatures feats;
     vk_.vkGetPhysicalDeviceFeatures(phys_, &feats);
     info_.bcSupported = feats.textureCompressionBC == VK_TRUE;
+    info_.maxAnisotropy = feats.samplerAnisotropy == VK_TRUE ? std::max(1, int(props.limits.maxSamplerAnisotropy)) : 1;
     uint32_t qn = 0;
     vk_.vkGetPhysicalDeviceQueueFamilyProperties(phys_, &qn, nullptr);
     std::vector<VkQueueFamilyProperties> qf(qn);
@@ -140,6 +141,7 @@ bool Renderer::createDevice(ANativeWindow *window, std::string &err) {
     qci.queueFamilyIndex = qfam_; qci.queueCount = 1; qci.pQueuePriorities = &prio;
     VkPhysicalDeviceFeatures enable{};
     enable.textureCompressionBC = info_.bcSupported ? VK_TRUE : VK_FALSE;
+    enable.samplerAnisotropy = info_.maxAnisotropy > 1 ? VK_TRUE : VK_FALSE;
     std::vector<const char *> dext;
     if (surface_) dext.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
@@ -296,8 +298,9 @@ bool Renderer::createPostTargets(std::string &err) {
         if (vk_.vkCreateFramebuffer(dev_, &fci, nullptr, &fb) != VK_SUCCESS) { err = "vkCreateFramebuffer(post) gagal"; return false; }
         return true;
     };
-    // LDR output (0) and, with FXAA, the tonemapped input of the FXAA pass (1).
-    for (int i = 0; i < (set_.fxaa ? 2 : 1); ++i) {
+    // LDR output (0), the tonemapped input of the FXAA pass (1) and the input of the sharpen pass (2).
+    for (int i = 0; i < 3; ++i) {
+        if ((i == 1 && !set_.fxaa) || (i == 2 && set_.sharpen <= 0)) continue;
         VkImageUsageFlags u = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (i == 0 ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : VK_IMAGE_USAGE_SAMPLED_BIT);
         if (!makeImage(sceneW_, sceneH_, 1, kLdrFormat, u, VK_IMAGE_ASPECT_COLOR_BIT, ldrImg_[i], ldrMem_[i], &ldrView_[i], err) ||
             !fbOf(i == 0 ? ldrSrcPass_ : ldrReadPass_, ldrView_[i], sceneW_, sceneH_, ldrFb_[i])) return false;
@@ -344,12 +347,13 @@ bool Renderer::createPostTargets(std::string &err) {
     }
     if (!(setComposite_ = postSet(colorView_, set_.bloom ? bloomView_[0] : white_.view, err))) return false;
     if (set_.fxaa && !(setFxaa_ = postSet(ldrView_[1], ldrView_[1], err))) return false;
+    if (set_.sharpen > 0 && !(setSharpen_ = postSet(ldrView_[2], ldrView_[2], err))) return false;
     return true;
 }
 
 void Renderer::destroySceneTarget() {
     if (!dev_) return;
-    for (VkDescriptorSet *s : {&setBright_, &setBlurH_, &setBlurV_, &setComposite_, &setFxaa_})
+    for (VkDescriptorSet *s : {&setBright_, &setBlurH_, &setBlurV_, &setComposite_, &setFxaa_, &setSharpen_})
         if (*s) { vk_.vkFreeDescriptorSets(dev_, dpool_, 1, s); *s = VK_NULL_HANDLE; }
     auto img = [&](VkImage &i, VkDeviceMemory &m, VkImageView &v, VkFramebuffer &f) {
         if (f) vk_.vkDestroyFramebuffer(dev_, f, nullptr);
@@ -362,7 +366,14 @@ void Renderer::destroySceneTarget() {
     img(colorImg_, colorMem_, colorView_, fb_);
     img(depthImg_, depthMem_, depthView_, none);
     img(shadowImg_, shadowMem_, shadowView_, shadowFb_);
-    for (int i = 0; i < 2; ++i) { img(bloomImg_[i], bloomMem_[i], bloomView_[i], bloomFb_[i]); img(ldrImg_[i], ldrMem_[i], ldrView_[i], ldrFb_[i]); }
+    for (int i = 0; i < 2; ++i) img(bloomImg_[i], bloomMem_[i], bloomView_[i], bloomFb_[i]);
+    for (int i = 0; i < 3; ++i) img(ldrImg_[i], ldrMem_[i], ldrView_[i], ldrFb_[i]);
+}
+
+VkSampler Renderer::textureSampler() const {
+    int i = 0;
+    while (i < 4 && (2 << i) <= set_.anisotropy) ++i;
+    return sampler_[i];
 }
 
 bool Renderer::applySettings(const RenderSettings &s, std::string &err) {
@@ -539,7 +550,12 @@ bool Renderer::createPipeline(std::string &err) {
     VkSamplerCreateInfo smp{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     smp.magFilter = smp.minFilter = VK_FILTER_LINEAR; smp.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     smp.addressModeU = smp.addressModeV = smp.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT; smp.maxLod = 16;
-    VKCHECK(vk_.vkCreateSampler(dev_, &smp, nullptr, &sampler_), "vkCreateSampler");
+    for (int i = 0; i < 5; ++i) {
+        const int level = std::min(1 << i, info_.maxAnisotropy);
+        smp.anisotropyEnable = level > 1 ? VK_TRUE : VK_FALSE; smp.maxAnisotropy = float(level);
+        VKCHECK(vk_.vkCreateSampler(dev_, &smp, nullptr, &sampler_[i]), "vkCreateSampler");
+    }
+    smp.anisotropyEnable = VK_FALSE; smp.maxAnisotropy = 1.0f;
     smp.addressModeU = smp.addressModeV = smp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; smp.maxLod = 0;
     VKCHECK(vk_.vkCreateSampler(dev_, &smp, nullptr, &clampSampler_), "vkCreateSampler(clamp)");
     smp.addressModeU = smp.addressModeV = smp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
@@ -614,7 +630,8 @@ bool Renderer::createPipeline(std::string &err) {
     const Spv spv[] = {{mesh_vert_spv, mesh_vert_spv_size}, {mesh_frag_spv, mesh_frag_spv_size}, {shadow_vert_spv, shadow_vert_spv_size},
                        {particle_vert_spv, particle_vert_spv_size}, {particle_frag_spv, particle_frag_spv_size},
                        {post_vert_spv, post_vert_spv_size}, {bright_frag_spv, bright_frag_spv_size}, {blur_frag_spv, blur_frag_spv_size},
-                       {composite_frag_spv, composite_frag_spv_size}, {fxaa_frag_spv, fxaa_frag_spv_size}};
+                       {composite_frag_spv, composite_frag_spv_size}, {fxaa_frag_spv, fxaa_frag_spv_size},
+                       {sharpen_frag_spv, sharpen_frag_spv_size}};
     constexpr size_t kMods = sizeof(spv) / sizeof(spv[0]);
     VkShaderModule m[kMods] = {};
     bool ok = true;
@@ -632,7 +649,8 @@ bool Renderer::createPipeline(std::string &err) {
              (pipeBright_ = makePipeline(m[5], m[6], hdrPass_, postLayout_, 6, err)) &&
              (pipeBlur_ = makePipeline(m[5], m[7], hdrPass_, postLayout_, 6, err)) &&
              (pipeComposite_ = makePipeline(m[5], m[8], ldrReadPass_, postLayout_, 6, err)) &&
-             (pipeFxaa_ = makePipeline(m[5], m[9], ldrReadPass_, postLayout_, 6, err));
+             (pipeFxaa_ = makePipeline(m[5], m[9], ldrReadPass_, postLayout_, 6, err)) &&
+             (pipeSharpen_ = makePipeline(m[5], m[10], ldrReadPass_, postLayout_, 6, err));
     }
     for (auto mod : m) if (mod) vk_.vkDestroyShaderModule(dev_, mod, nullptr);
     if (!ok) return false;
@@ -803,7 +821,7 @@ bool Renderer::uploadTexture(const NutTexture &t, const uint8_t *file, GpuTextur
     VkDescriptorSetAllocateInfo da{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     da.descriptorPool = dpool_; da.descriptorSetCount = 1; da.pSetLayouts = &dsl_;
     VKCHECK(vk_.vkAllocateDescriptorSets(dev_, &da, &out.set), "vkAllocateDescriptorSets");
-    VkDescriptorImageInfo dii{sampler_, out.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkDescriptorImageInfo dii{textureSampler(), out.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet wd{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     wd.dstSet = out.set; wd.descriptorCount = 1; wd.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wd.pImageInfo = &dii;
     vk_.vkUpdateDescriptorSets(dev_, 1, &wd, 0, nullptr);
@@ -1051,12 +1069,21 @@ bool Renderer::drawScene(const SceneFrame &f, const std::vector<DrawItem> &items
     }
     float pc[8] = {doBloom ? set_.bloomIntensity : 0.0f, post ? set_.exposure : 1.0f, post && set_.tonemap ? 1.0f : 0.0f,
                    post ? set_.vignette : 0.0f, doFxaa ? 1.0f : 0.0f, 0, 0, 0};
+    // Chain: composite -> [1] -> FXAA -> [2] -> sharpen -> [0]; a pass that is off is skipped.
+    const bool doSharpen = post && set_.sharpen > 0;
+    const int afterAa = doSharpen ? 2 : 0;
+    const VkRenderPass afterAaPass = doSharpen ? ldrReadPass_ : ldrSrcPass_;
+    const float tx = 1.0f / float(sceneW_), ty = 1.0f / float(sceneH_);
     if (doFxaa) {
         fullscreen(c, ldrReadPass_, ldrFb_[1], sceneW_, sceneH_, pipeComposite_, setComposite_, pc);
-        float pf[8] = {1.0f / float(sceneW_), 1.0f / float(sceneH_), 0, 0, 0, 0, 0, 0};
-        fullscreen(c, ldrSrcPass_, ldrFb_[0], sceneW_, sceneH_, pipeFxaa_, setFxaa_, pf);
+        float pf[8] = {tx, ty, 0, 0, 0, 0, 0, 0};
+        fullscreen(c, afterAaPass, ldrFb_[afterAa], sceneW_, sceneH_, pipeFxaa_, setFxaa_, pf);
     } else {
-        fullscreen(c, ldrSrcPass_, ldrFb_[0], sceneW_, sceneH_, pipeComposite_, setComposite_, pc);
+        fullscreen(c, afterAaPass, ldrFb_[afterAa], sceneW_, sceneH_, pipeComposite_, setComposite_, pc);
+    }
+    if (doSharpen) {
+        float ps[8] = {tx, ty, std::min(set_.sharpen, 1.0f), 0, 0, 0, 0, 0};
+        fullscreen(c, ldrSrcPass_, ldrFb_[0], sceneW_, sceneH_, pipeSharpen_, setSharpen_, ps);
     }
 
     // Output: clear (letterbox bars) then scaled blit of the processed scene into the 16:10 rect.
@@ -1142,12 +1169,13 @@ void Renderer::shutdown() {
         destroySceneTarget();
         destroyOutput();
         for (VkPipeline p : {pipe_, pipeBlend_, pipeAdd_, pipeShadow_, pipePartAdd_, pipePartBlend_, pipeBright_, pipeBlur_,
-                             pipeComposite_, pipeFxaa_})
+                             pipeComposite_, pipeFxaa_, pipeSharpen_})
             if (p) vk_.vkDestroyPipeline(dev_, p, nullptr);
-        pipe_ = pipeBlend_ = pipeAdd_ = pipeShadow_ = pipePartAdd_ = pipePartBlend_ = pipeBright_ = pipeBlur_ = pipeComposite_ = pipeFxaa_ = VK_NULL_HANDLE;
+        pipe_ = pipeBlend_ = pipeAdd_ = pipeShadow_ = pipePartAdd_ = pipePartBlend_ = pipeBright_ = pipeBlur_ = pipeComposite_ = pipeFxaa_ = pipeSharpen_ = VK_NULL_HANDLE;
         if (pcache_) vk_.vkDestroyPipelineCache(dev_, pcache_, nullptr);
         for (VkPipelineLayout l : {layout_, postLayout_}) if (l) vk_.vkDestroyPipelineLayout(dev_, l, nullptr);
-        for (VkSampler s : {sampler_, clampSampler_, shadowSampler_}) if (s) vk_.vkDestroySampler(dev_, s, nullptr);
+        for (VkSampler &s : sampler_) { if (s) vk_.vkDestroySampler(dev_, s, nullptr); s = VK_NULL_HANDLE; }
+        for (VkSampler s : {clampSampler_, shadowSampler_}) if (s) vk_.vkDestroySampler(dev_, s, nullptr);
         if (dpool_) vk_.vkDestroyDescriptorPool(dev_, dpool_, nullptr);
         for (VkDescriptorSetLayout l : {dsl_, boneDsl_, frameDsl_, postDsl_}) if (l) vk_.vkDestroyDescriptorSetLayout(dev_, l, nullptr);
         for (VkDeviceMemory m : {boneMem_, uboMem_, partVmem_}) if (m) vk_.vkUnmapMemory(dev_, m);

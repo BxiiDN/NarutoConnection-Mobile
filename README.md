@@ -6,24 +6,26 @@ Launcher Android native ARM64 untuk proyek port **NARUTO X BORUTO Ultimate Ninja
 
 Tanpa emulator CPU, interpreter x86, JIT, Wine/Winlator/GameHub, Box64/FEX, QEMU, VM, streaming, atau remote PC. Gratis, tanpa login, iklan, langganan, atau root.
 
-## Yang sudah ada di APK
+## Yang ada di APK
 
-| Bagian | Isi |
+| Layar | Fungsi |
 |---|---|
-| Folder game | Pemilih folder Android (SAF) untuk `/storage/emulated/0/NSConnection`, izin persisten, scan rekursif dengan progres, scan ulang, scan penuh SHA-256 |
-| Audit native ARM64 (`libnscore.so`) | PE `NSUNSC.exe` (arsitektur, versi, impor, section/entropi, TLS, penanda DRM `.bind`), penanda middleware, TOC arsip CRI CPK (+tabel ter-mask), CRILAYLA, header NUCC/XFBIN, uji pemuatan aset per tipe |
-| Kesiapan | Wajib modul `libnsc_game.so` ARM64 yang cocok dengan hash EXE ([kontrak](docs/ARM64_MODULE_CONTRACT.md)); Main/Lanjutkan menampilkan alasan yang spesifik |
-| Grafis | Profil Hemat/Seimbang/Kualitas dan semua opsi yang diminta, **terkunci dengan alasan** sampai renderer game ada |
-| Driver | Uji Vulkan di proses terpisah `:gpuprobe`, impor Turnip via libadrenotools, validasi ELF/ABI/minApi/simbol ICD, fallback otomatis ke driver Qualcomm |
-| Kontrol | Layout sentuh arena 16:10 multitouch + editor (geser, ukuran, transparansi, area sentuh, sensitivitas, deadzone, pemetaan, kombinasi), profil, impor/ekspor; gamepad USB/Bluetooth, pencarian & pairing BT, remap, uji tombol/analog, getar, pergantian otomatis |
-| Save | Profil save, impor save PC/komunitas ke profil baru (cek struktur), cadangan otomatis, pulihkan, ekspor |
-| Mods | Impor `.nsc/.ensc/.zip`, aktif/nonaktif, urutan, konflik, mode aman, pulihkan status, overlay aset virtual; mod DLL/ModdingAPI dinonaktifkan |
-| Penampil file game | Model karakter dan arena dari arsip CPK milik Anda, dirender native (Vulkan), pose diam; tekstur hanya bila hash material cocok (belum terverifikasi) |
-| Diagnostik | Tahap uji 1–11 + uji sintetis terpisah, info perangkat, ekspor paket diagnostik |
+| Home | Status nyata, Play, ringkasan versi game, resolusi, preset, driver. Gambar latar bisa diganti dari galeri |
+| Game Files | Pilih folder game (tanpa root), verifikasi EXE dan arsip CPK, verifikasi penuh SHA-256. Folder game hanya dibaca |
+| Graphics | Preset dan semua opsi yang benar-benar ada di renderer Vulkan. Yang belum ada ditandai gembok |
+| Controls | Editor tombol sentuh multitouch, gamepad USB/Bluetooth, remap, uji input |
+| Saves | Slot save, impor/ekspor save PC, cadangan, pulihkan |
+| Settings | Driver GPU bawaan atau Turnip, engine dan penampil file game, mods, diagnostik, tampilan |
+
+Di balik layar:
+
+- `libnscore.so`: pembaca PE, ELF, CPK, CRILAYLA, XFBIN, tekstur, dan mesh, ditulis sendiri untuk ARM64.
+- `libnscvkprobe.so`: engine dan renderer Vulkan, audio, input, penampil file game.
+- `tools/recomp`: recompiler statis x86-64 → C → ARM64. Hanya alat pengembang; hasilnya tidak masuk APK.
 
 ## Unduh
 
-APK ada di **Releases** (pre-release `build-N`) dan di artefak GitHub Actions. Tidak ada file game di dalamnya.
+APK rilis dan debug (arm64-v8a) ada di **Releases** dan di artefak GitHub Actions. Tidak ada file game di dalamnya.
 
 ## Penempatan file
 
@@ -31,9 +33,7 @@ Lihat [`docs/NSCONNECTION_SETUP.md`](docs/NSCONNECTION_SETUP.md).
 
 ## Build
 
-Dibangun otomatis oleh GitHub Actions (`.github/workflows/android.yml`) setiap push ke `main`: uji host parser (ASan/UBSan) → APK arm64-v8a → rilis. Log build, RAM puncak, dan sisa disk tersimpan di branch `ci-logs`.
-
-Lokal (opsional): `tools/build.sh [jobs]` atau `tools/build.ps1 -Jobs 1`. Default 1 job native untuk laptop RAM 8 GB; naikkan setelah melihat `resources.log`.
+GitHub Actions membangun dan menguji setiap push dan pull request. Cara lengkap: [BUILDING.md](BUILDING.md).
 
 Struktur:
 
@@ -44,14 +44,15 @@ app/src/main/java/...        launcher Kotlin + Compose
 external/libadrenotools      submodule (BSD-2-Clause)
 tests/host/                  uji host + pembuat fixture sintetis
 profiles/controls/           profil layout sentuh siap impor
+tools/recomp/                recompiler statis x86-64 → C → ARM64 + uji pembanding
 docs/                        kompatibilitas, setup, kontrol, driver, protokol uji
 ```
 
 ## Dokumen
 
-- [Laporan kompatibilitas](docs/COMPATIBILITY.md)
+- [Kompatibilitas Android](ANDROID_COMPATIBILITY.md) · [Build](BUILDING.md) · [Perubahan](CHANGELOG.md) · [Pihak ketiga](THIRD_PARTY_NOTICES.md)
+- [Laporan teknis game](docs/COMPATIBILITY.md) · [Engine](docs/ENGINE.md) · [Steam](docs/STEAMWORKS.md) · [Recompiler](tools/recomp/README.md)
 - [Kontrol](docs/CONTROLS.md) · [Driver](docs/DRIVERS.md) · [Protokol uji](docs/TESTING.md)
-- [Pihak ketiga](THIRD_PARTY.md)
 
 ## Lisensi
 

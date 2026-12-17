@@ -32,6 +32,8 @@ struct RenderSettings {
     float exposure = 1.0f;
     bool fxaa = true;
     float vignette = 0.2f;
+    int anisotropy = 1;           // 1, 2, 4, 8, 16; applied to textures uploaded after the setting (clamped to the device)
+    float sharpen = 0.0f;         // 0 = off .. 1; contrast-adaptive pass at the internal resolution
 };
 
 // Preset tuned for the target device (Adreno 650, 2880x1800): quality 0 = hemat (battery/thermal),
@@ -90,6 +92,7 @@ struct DeviceInfo {
     std::string name, driver;
     uint32_t vendorId = 0, deviceId = 0, apiVersion = 0, driverVersion = 0;
     bool bcSupported = false;
+    int maxAnisotropy = 1;        // 1 = not supported by the driver
 };
 
 class Renderer {
@@ -176,7 +179,7 @@ private:
     VkPipeline pipe_ = VK_NULL_HANDLE;                  // opaque / alpha-tested
     VkPipeline pipeBlend_ = VK_NULL_HANDLE, pipeAdd_ = VK_NULL_HANDLE, pipeShadow_ = VK_NULL_HANDLE;
     VkPipeline pipePartAdd_ = VK_NULL_HANDLE, pipePartBlend_ = VK_NULL_HANDLE;
-    VkPipeline pipeBright_ = VK_NULL_HANDLE, pipeBlur_ = VK_NULL_HANDLE, pipeComposite_ = VK_NULL_HANDLE, pipeFxaa_ = VK_NULL_HANDLE;
+    VkPipeline pipeBright_ = VK_NULL_HANDLE, pipeBlur_ = VK_NULL_HANDLE, pipeComposite_ = VK_NULL_HANDLE, pipeFxaa_ = VK_NULL_HANDLE, pipeSharpen_ = VK_NULL_HANDLE;
     VkRenderPass shadowPass_ = VK_NULL_HANDLE, hdrPass_ = VK_NULL_HANDLE, ldrReadPass_ = VK_NULL_HANDLE, ldrSrcPass_ = VK_NULL_HANDLE;
     VkPipelineLayout postLayout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout frameDsl_ = VK_NULL_HANDLE, postDsl_ = VK_NULL_HANDLE;
@@ -190,9 +193,10 @@ private:
     VkFramebuffer shadowFb_ = VK_NULL_HANDLE; uint32_t shadowSize_ = 0;
     VkImage bloomImg_[2] = {}; VkDeviceMemory bloomMem_[2] = {}; VkImageView bloomView_[2] = {}; VkFramebuffer bloomFb_[2] = {};
     uint32_t bloomW_ = 0, bloomH_ = 0;
-    VkImage ldrImg_[2] = {}; VkDeviceMemory ldrMem_[2] = {}; VkImageView ldrView_[2] = {}; VkFramebuffer ldrFb_[2] = {};  // 0 final, 1 FXAA input
+    // 0 final, 1 FXAA input, 2 sharpen input (1 and 2 exist only while their pass is on)
+    VkImage ldrImg_[3] = {}; VkDeviceMemory ldrMem_[3] = {}; VkImageView ldrView_[3] = {}; VkFramebuffer ldrFb_[3] = {};
     VkDescriptorSet setBright_ = VK_NULL_HANDLE, setBlurH_ = VK_NULL_HANDLE, setBlurV_ = VK_NULL_HANDLE,
-                    setComposite_ = VK_NULL_HANDLE, setFxaa_ = VK_NULL_HANDLE;
+                    setComposite_ = VK_NULL_HANDLE, setFxaa_ = VK_NULL_HANDLE, setSharpen_ = VK_NULL_HANDLE;
     GpuTexture white_, particleTex_;
     uint32_t pushLimit_ = 128;
     VkDescriptorSetLayout dsl_ = VK_NULL_HANDLE;
@@ -202,7 +206,8 @@ private:
     VkDeviceMemory boneMem_ = VK_NULL_HANDLE;
     float *boneMapped_ = nullptr;
     VkDescriptorPool dpool_ = VK_NULL_HANDLE;
-    VkSampler sampler_ = VK_NULL_HANDLE;
+    VkSampler sampler_[5] = {};                         // index = log2(anisotropy); unsupported levels repeat the last one
+    VkSampler textureSampler() const;
     VkCommandPool pool_ = VK_NULL_HANDLE;
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     VkFence fence_ = VK_NULL_HANDLE;

@@ -75,6 +75,21 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("effectsQuality", 1)
         set(v) = sp.edit().putInt("effectsQuality", v.coerceIn(0, 2)).apply()
 
+    /** 1, 2, 4, 8 or 16; the renderer clamps it to what the driver supports. */
+    var anisotropy: Int
+        get() = sp.getInt("anisotropy", 4)
+        set(v) = sp.edit().putInt("anisotropy", listOf(1, 2, 4, 8, 16).lastOrNull { it <= v } ?: 1).apply()
+
+    /** 0 (off) .. 1: strength of the contrast-adaptive sharpening pass. */
+    var sharpen: Float
+        get() = sp.getFloat("sharpen", 0f)
+        set(v) = sp.edit().putFloat("sharpen", v.coerceIn(0f, 1f)).apply()
+
+    // ---- Launcher look
+    var animateBackground: Boolean
+        get() = sp.getBoolean("animateBackground", true)
+        set(v) = sp.edit().putBoolean("animateBackground", v).apply()
+
     // ---- Engine runtime scene (procedural engine content; no game assets)
     /** -1 terakhir dipakai, 0 jelajah, 1 duel. */
     var runtimeMode: Int

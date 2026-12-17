@@ -139,5 +139,5 @@ itu panggilan ini dihitung sebagai **hambatan**, bukan sesuatu yang boleh diteba
 ## Subsistem yang tidak bergantung pada Steam dan sudah berjalan
 
 - CRT startup sampai `__xi` beserta sebagian `__xc`, dari loader TLS callback sampai initializer statis C++
-  (lihat `tools/native_poc/README.md`, bagian "Startup CRT asli").
+  (lihat `tools/recomp/README.md`, bagian "Startup CRT asli").
 - Pipeline aset CPK, RNG, dan hash.
