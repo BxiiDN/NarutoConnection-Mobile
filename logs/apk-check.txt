@@ -1,0 +1,8 @@
+Signer #1 certificate DN: CN=NarutoConnection Mobile (public build key), O=BxiiDN, C=ID
+Signer #1 certificate SHA-256 digest: 2547221132164e5e92b7842446eca719ba58aadd93bdc9103ab7d5fbc371922c
+package: name='com.bxiidn.narutoconnection.debug' versionCode='37' versionName='0.2.37' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+native-code: 'arm64-v8a'
+Signer #1 certificate DN: CN=NarutoConnection Mobile (public build key), O=BxiiDN, C=ID
+Signer #1 certificate SHA-256 digest: 2547221132164e5e92b7842446eca719ba58aadd93bdc9103ab7d5fbc371922c
+package: name='com.bxiidn.narutoconnection' versionCode='37' versionName='0.2.37' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+native-code: 'arm64-v8a'

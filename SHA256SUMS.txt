@@ -1,0 +1,2 @@
+0ddac0b3c0f25feb4893e58614ef12a9c77046a9ac1a1750563e572dc3247131  NarutoConnection-0.2.37-arm64-debug.apk
+2b7c5c8550c7e6ed3b45f151c9d613f78b427d44a16fffa0a5442fc902ff3962  NarutoConnection-0.2.37-arm64-release.apk
