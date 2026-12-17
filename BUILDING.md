@@ -14,7 +14,7 @@ Hasilnya ada di bagian **Artifacts** pada halaman run:
 | `recomp-bundle`, `recomp-arm64-log` | Bukti uji rekompilasi statis x86-64 → ARM64 |
 | `arm64-native-test-logs`, `build-logs` | Log uji dan build |
 
-Push ke `main` juga menerbitkan pre-release `build-N` di halaman **Releases**.
+Branch [`ci-preview`](https://github.com/BxiiDN/NarutoConnection-Mobile/tree/ci-preview) selalu berisi APK dan tangkapan layar dari run terakhir, tanpa perlu membuka zip. Push ke `main` juga menerbitkan pre-release `build-N` di halaman **Releases**.
 
 ## Job CI
 

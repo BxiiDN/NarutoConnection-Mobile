@@ -219,6 +219,21 @@ jobs:
           name: NarutoConnection-debug-apk
           path: dist/*-debug.apk
 
+      - name: Push APKs + screenshots to branch ci-preview
+        # One commit, replaced on every run. Forks have no write access, so only for branches of this repository.
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          set +e
+          tmp=$(mktemp -d)
+          cp dist/*.apk dist/SHA256SUMS.txt "$tmp/" 2>/dev/null
+          cp -r app/build/screenshots "$tmp/screenshots" 2>/dev/null
+          cp -r ci-out "$tmp/logs"
+          echo "${{ github.event.pull_request.head.sha || github.sha }} run ${{ github.run_number }} ${{ job.status }}" > "$tmp/RUN.txt"
+          cd "$tmp" && git init -q && git checkout -q -b ci-preview
+          git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"
+          git add -A && git commit -q -m "Preview run ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-preview
+
       - name: Publish pre-release
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
