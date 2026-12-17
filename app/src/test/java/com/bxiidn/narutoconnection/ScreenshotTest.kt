@@ -1,6 +1,8 @@
 package com.bxiidn.narutoconnection
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -33,6 +35,14 @@ class ScreenshotTest {
     private val app get() = ApplicationProvider.getApplicationContext<NscApplication>()
 
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/screenshots/$name.png")
+    /** Brightest pixel inside the node with this text: catches dark text on the dark backdrop. */
+    private fun assertReadable(text: String) {
+        val b = rule.onAllNodesWithText(text).onFirst().fetchSemanticsNode().boundsInRoot
+        val img = rule.onRoot().captureToImage().asAndroidBitmap()
+        var best = 0
+        for (y in b.top.toInt() until b.bottom.toInt()) for (x in b.left.toInt() until b.right.toInt()) best = maxOf(best, (img.getPixel(x, y) shr 8) and 0xFF)
+        assertTrue("'$text' is too dark to read ($best)", best > 150)
+    }
     private fun go(dest: String) { rule.onNodeWithTag("nav_$dest").performClick(); rule.waitForIdle() }
 
     /** A scan report with the shape GameScanner writes: files fine, ARM64 module missing. */
@@ -60,11 +70,12 @@ class ScreenshotTest {
             rule.onNodeWithText("FILES OK · GAME NOT PLAYABLE YET").assertIsDisplayed()
             shot("02_home")
             go("FILES"); rule.onNodeWithText("Files verified").assertIsDisplayed(); shot("03_game_files")
-            go("GRAPHICS"); shot("04_graphics")
+            listOf("Game Data Status", "NSUNSC.exe", "/storage/emulated/0/NSConnection").forEach(::assertReadable)
+            go("GRAPHICS"); shot("04_graphics"); listOf("Graphics Settings", "A. Internal Resolution", "F. Effects").forEach(::assertReadable)
             go("CONTROLS"); shot("05_controls")
             rule.onNodeWithText("More").performClick(); rule.waitForIdle(); shot("06_controls_more")
-            go("SAVES"); rule.onNodeWithText("SAVE SLOTS").assertIsDisplayed(); shot("07_saves")
-            go("SETTINGS"); rule.onNodeWithText("Select Driver").assertIsDisplayed(); shot("08_gpu_driver")
+            go("SAVES"); rule.onNodeWithText("SAVE SLOTS").assertIsDisplayed(); shot("07_saves"); listOf("Save Manager", "Slot 02 - utama").forEach(::assertReadable)
+            go("SETTINGS"); rule.onNodeWithText("Select Driver").assertIsDisplayed(); shot("08_gpu_driver"); assertReadable("Select Driver")
             for (t in listOf("DRIVERS", "ENGINE", "MODS", "DIAGNOSTICS", "LAUNCHER")) {
                 rule.onNodeWithTag("settings_$t").performClick(); rule.waitForIdle(); shot("09_settings_${t.lowercase()}")
             }

@@ -123,7 +123,7 @@ fun SaveScreen(state: AppState) {
                     Text("Slot %02d - %s".format(i + 1, p.name), Modifier.weight(1.3f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     VLine(); Text(if (p.files.isEmpty()) "Kosong" else FileUtil.human(p.files.sumOf { it.length() }), Modifier.weight(0.55f), color = Nsc.TextDim)
                     VLine(); Text(p.files.maxOfOrNull { it.lastModified() }?.let { date.format(Date(it)) } ?: "-", Modifier.weight(0.75f), color = Nsc.TextDim)
-                    if (p.name == active) StatusPill("Active", Level.OK)
+                    Box(Modifier.width(84.dp)) { if (p.name == active) StatusPill("Active", Level.OK) }
                     NscButton("Backup Save", { state.launch { val f = withContext(Dispatchers.IO) { sm.backup(p, "manual") }; tick++; state.toast(if (f == null) "Slot kosong, tidak ada yang dicadangkan." else "Cadangan dibuat.") } }, height = 37.dp)
                     NscButton("Restore Save", { restoreFor = p }, height = 37.dp, enabled = backups.isNotEmpty())
                     NscButton("Delete Save", { confirmDelete = p }, height = 37.dp, danger = true, enabled = p.files.isNotEmpty() || p.name != active)

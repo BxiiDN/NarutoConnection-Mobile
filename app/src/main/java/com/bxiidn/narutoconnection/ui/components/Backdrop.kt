@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,9 +65,9 @@ private fun DrawScope.embers(list: List<Ember>, phase: Float) {
         val a = (0.25f + 0.65f * e.hot) * (y * 2.2f).coerceAtMost(1f)
         val col = if (e.hot > 0.6f) Color(0xFFFFA64A) else Color(0xFFE8481C)
         val s = e.size * density * 0.55f
-        drawCircle(col.copy(alpha = a * 0.16f), s * 3.2f, c)
-        val d = Offset(cos(e.sway * 6f) * s * 0.7f, -s * 1.5f)
-        drawLine(col.copy(alpha = a), c - d, c + d, strokeWidth = s)
+        drawCircle(Brush.radialGradient(listOf(col.copy(alpha = a * 0.40f), Color.Transparent), c, s * 4f), s * 4f, c)
+        val d = Offset(cos(e.sway * 6f) * s * 0.9f, -s * 1.1f)
+        drawLine(col.copy(alpha = a), c - d, c + d, strokeWidth = s * 0.8f, cap = StrokeCap.Round)
     }
 }
 

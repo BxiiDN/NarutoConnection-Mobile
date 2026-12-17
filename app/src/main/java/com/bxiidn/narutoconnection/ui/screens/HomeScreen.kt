@@ -103,7 +103,8 @@ fun HomeScreen(state: AppState) {
                 }
                 Spacer(Modifier.height(26.dp))
                 Text("NARUTO X BORUTO", style = TextStyle(brush = Nsc.Fire, fontFamily = Nsc.Display, fontSize = 52.sp, lineHeight = 56.sp, fontWeight = FontWeight.Bold))
-                Text("Ultimate Ninja STORM CONNECTIONS", color = Nsc.Text, style = MaterialTheme.typography.titleLarge.copy(fontSize = 27.sp))
+                Text("Ultimate Ninja STORM CONNECTIONS", color = Nsc.Text, style = MaterialTheme.typography.titleLarge.copy(fontSize = 27.sp, lineHeight = 34.sp))
+                Spacer(Modifier.height(4.dp))
                 Text("Launcher & port native ARM64, memakai file PC milik Anda", color = Nsc.TextDim, style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(30.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
