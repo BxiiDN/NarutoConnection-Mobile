@@ -70,6 +70,8 @@ android {
             all {
                 it.maxHeapSize = "3g"
                 it.systemProperty("roborazzi.test.record", "true")
+                it.systemProperty("robolectric.dependency.repo.id", "central-mirror")
+                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 it.testLogging { events("passed", "failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
             }

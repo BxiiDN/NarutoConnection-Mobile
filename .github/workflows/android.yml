@@ -155,6 +155,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+          cache-read-only: false   # branches keep their downloads too
 
       - name: Build debug + release APK (arm64-v8a, 1 native job)
         run: >
