@@ -165,7 +165,7 @@ private fun LayoutEditor(state: AppState) {
             }
         }
         if (more) Column(Modifier.weight(0.36f).fillMaxHeight().padding(end = 24.dp, bottom = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Panel(title = "Profil") {
+            Panel(Modifier.fillMaxWidth(), title = "Profil") {
                 Box {
                     NscButton("Profil: $profileName ▾", { menu = true })
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -194,7 +194,7 @@ private fun LayoutEditor(state: AppState) {
                 }
             }
             val sel = layout.elements.firstOrNull { it.id == selected }
-            Panel(title = if (sel == null) "Pilih tombol di pratinjau" else "Tombol: ${sel.label}") {
+            Panel(Modifier.fillMaxWidth(), title = if (sel == null) "Pilih tombol di pratinjau" else "Tombol: ${sel.label}") {
                 if (sel != null) {
                     LabeledSlider("Ukuran", sel.sizeDp, 32f..240f, "%.0f dp") { update(sel.copy(sizeDp = it)) }
                     LabeledSlider("Transparansi", sel.opacity, 0.1f..1f, "%.2f") { update(sel.copy(opacity = it)) }

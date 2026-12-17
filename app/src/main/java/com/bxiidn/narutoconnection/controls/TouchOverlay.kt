@@ -191,12 +191,21 @@ fun TouchOverlay(
             ) {
                 Text(
                     e.label, color = Color.White.copy(alpha = (e.opacity + 0.35f).coerceAtMost(1f)), fontWeight = if (hot) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = with(density) { (d * (if (e.kind == ElementKind.STICK) 0.085f else 0.205f) * (if (e.label.length > 7) 0.80f else 1f)).coerceIn(8f, 24f).dp.toSp() },
-                    lineHeight = 14.sp, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(2.dp),
+                    fontSize = with(density) { labelSize(e, d).dp.toSp() }, lineHeight = with(density) { (labelSize(e, d) * 1.15f).dp.toSp() },
+                    softWrap = e.label.length > ONE_LINE, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(2.dp),
                 )
             }
         }
     }
+}
+
+private const val ONE_LINE = 9
+
+/** Largest text size (dp) at which the widest line of the label fits inside a control of [d] dp. */
+private fun labelSize(e: ControlElement, d: Float): Float {
+    if (e.kind == ElementKind.STICK) return d * 0.085f
+    val widest = if (e.label.length > ONE_LINE) e.label.split(' ').maxOf { it.length } else e.label.length
+    return minOf(d * 0.205f, d * 0.80f / (widest * 0.56f)).coerceIn(4f, 24f)
 }
 
 private val RING = Color(0xFFE0A383)

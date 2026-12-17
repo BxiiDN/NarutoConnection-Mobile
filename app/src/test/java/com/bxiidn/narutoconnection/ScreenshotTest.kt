@@ -1,8 +1,6 @@
 package com.bxiidn.narutoconnection
 
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -25,6 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import javax.imageio.ImageIO
 
 /** Opens every launcher screen at the Pad 6 size, saves a picture for review and checks the important behaviour. */
 @RunWith(RobolectricTestRunner::class)
@@ -34,13 +33,15 @@ class ScreenshotTest {
     @get:Rule val rule = createEmptyComposeRule()
     private val app get() = ApplicationProvider.getApplicationContext<NscApplication>()
 
-    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/screenshots/$name.png")
-    /** Brightest pixel inside the node with this text: catches dark text on the dark backdrop. */
+    private var last = ""
+    private fun shot(name: String) { last = name; rule.onRoot().captureRoboImage("build/screenshots/$name.png") }
+    /** Brightest pixel of this text in the last saved picture: catches dark text on the dark backdrop. */
     private fun assertReadable(text: String) {
         val b = rule.onAllNodesWithText(text).onFirst().fetchSemanticsNode().boundsInRoot
-        val img = rule.onRoot().captureToImage().asAndroidBitmap()
+        val img = ImageIO.read(File("build/screenshots/$last.png"))
         var best = 0
-        for (y in b.top.toInt() until b.bottom.toInt()) for (x in b.left.toInt() until b.right.toInt()) best = maxOf(best, (img.getPixel(x, y) shr 8) and 0xFF)
+        for (y in b.top.toInt() until minOf(b.bottom.toInt(), img.height)) for (x in b.left.toInt() until minOf(b.right.toInt(), img.width))
+            best = maxOf(best, (img.getRGB(x, y) shr 8) and 0xFF)
         assertTrue("'$text' is too dark to read ($best)", best > 150)
     }
     private fun go(dest: String) { rule.onNodeWithTag("nav_$dest").performClick(); rule.waitForIdle() }
@@ -78,6 +79,7 @@ class ScreenshotTest {
             go("SETTINGS"); rule.onNodeWithText("Select Driver").assertIsDisplayed(); shot("08_gpu_driver"); assertReadable("Select Driver")
             for (t in listOf("DRIVERS", "ENGINE", "MODS", "DIAGNOSTICS", "LAUNCHER")) {
                 rule.onNodeWithTag("settings_$t").performClick(); rule.waitForIdle(); shot("09_settings_${t.lowercase()}")
+                if (t == "ENGINE") assertReadable("Mode awal")
             }
         }
     }
