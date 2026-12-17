@@ -1,5 +1,6 @@
 package com.bxiidn.narutoconnection
 
+import android.graphics.BitmapFactory
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -23,7 +24,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import javax.imageio.ImageIO
 
 /** Opens every launcher screen at the Pad 6 size, saves a picture for review and checks the important behaviour. */
 @RunWith(RobolectricTestRunner::class)
@@ -38,10 +38,10 @@ class ScreenshotTest {
     /** Brightest pixel of this text in the last saved picture: catches dark text on the dark backdrop. */
     private fun assertReadable(text: String) {
         val b = rule.onAllNodesWithText(text).onFirst().fetchSemanticsNode().boundsInRoot
-        val img = ImageIO.read(File("build/screenshots/$last.png"))
+        val img = BitmapFactory.decodeFile("build/screenshots/$last.png")
         var best = 0
         for (y in b.top.toInt() until minOf(b.bottom.toInt(), img.height)) for (x in b.left.toInt() until minOf(b.right.toInt(), img.width))
-            best = maxOf(best, (img.getRGB(x, y) shr 8) and 0xFF)
+            best = maxOf(best, (img.getPixel(x, y) shr 8) and 0xFF)
         assertTrue("'$text' is too dark to read ($best)", best > 150)
     }
     private fun go(dest: String) { rule.onNodeWithTag("nav_$dest").performClick(); rule.waitForIdle() }
