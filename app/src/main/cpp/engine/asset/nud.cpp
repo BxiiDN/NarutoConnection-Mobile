@@ -23,7 +23,7 @@ static inline uint16_t be16p(const uint8_t *p) { return uint16_t(p[0] << 8 | p[1
 static int geomSize(uint8_t t) {
     switch (t) {
         case 0: return 16;           // pos(3f) + pad(1f)
-        case 1: return 12 + 16;      // pos + normal(3f)+pad
+        case 1: return 32;           // pos(3f)+pad(1f) + normal(3f)+pad(1f)
         case 3: return 12 + 4 + 48;  // pos + pad + normal/bitan/tan (4f each)
         case 6: return 12 + 8;       // pos + normal(4h)
         case 7: return 12 + 24;      // pos + normal/bitan/tan (4h each)
@@ -36,7 +36,7 @@ static int boneSize(uint8_t b) { return b == 0 ? 0 : b == 0x10 ? 32 : b == 0x20 
 static void readGeom(const uint8_t *v, uint8_t t, NudVertex &o) {
     for (int k = 0; k < 3; ++k) o.pos[k] = bef(v + 4 * k);
     o.normal[0] = o.normal[1] = 0; o.normal[2] = 1;
-    if (t == 1) for (int k = 0; k < 3; ++k) o.normal[k] = bef(v + 12 + 4 * k);
+    if (t == 1) for (int k = 0; k < 3; ++k) o.normal[k] = bef(v + 16 + 4 * k);
     if (t == 3) for (int k = 0; k < 3; ++k) o.normal[k] = bef(v + 16 + 4 * k);
     if (t == 6 || t == 7) for (int k = 0; k < 3; ++k) o.normal[k] = half(be16p(v + 12 + 2 * k));
 }

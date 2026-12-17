@@ -1,6 +1,7 @@
 /* Wrapper impor untuk eksekusi x86-64 asli (referensi): fungsi ms_abi yang dipasang ke IAT. */
 #define _GNU_SOURCE
 #include "w32.h"
+#include "api.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -227,6 +228,8 @@ int w32_ref_bind(uint64_t base, const uint8_t *(*rva2p)(uint32_t), uint32_t imp_
             void *fn = NULL;
             for (size_t b = 0; b < sizeof BIND / sizeof *BIND; b++)
                 if (strcasecmp(BIND[b].dll, dl) == 0 && strcmp(BIND[b].name, nm) == 0) fn = BIND[b].fn;
+            for (const w32_api_bind_t *b = W32_API_BIND; !fn && b->dll; b++)   /* impor satu sumber (api_*.c) */
+                if (strcasecmp(b->dll, dl) == 0 && strcmp(b->name, nm) == 0) fn = b->fn;
             ent[n][0] = base + iat + 8ull * (uint64_t)k; ent[n][1] = (uint64_t)(uintptr_t)fn;
             snprintf(nm_[n], sizeof nm_[0], "%s!%s", dl, nm); ent[n][1] |= 0; n++;
         }

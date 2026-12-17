@@ -10,6 +10,7 @@
 
 #include "engine/asset/ntp3.h"
 #include "engine/asset/nud.h"
+#include "engine/asset/skeleton.h"
 #include "engine/asset/vfs.h"
 #include "engine/asset/xfbin.h"
 
@@ -41,6 +42,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_bxiidn_narutoconnection_nativebrid
     j.endArray();
     env->ReleaseIntArrayElements(cpkFds, fds, JNI_ABORT);
     j.kvu("files", vfs.fileCount());
+    uint64_t clumps = 0, clumpsOk = 0, bones = 0;
     uint64_t read = 0, readFail = 0, bytesOut = 0, xfbins = 0, xfbinFail = 0, tex = 0, texOk = 0, models = 0, modelsOk = 0;
     std::map<std::string, uint64_t> fails;
     NudStats st;
@@ -66,6 +68,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_bxiidn_narutoconnection_nativebrid
                 if (!parseTextureChunk(out.data(), out.size(), ch->dataOffset, ch->dataSize, ts, err)) { fails[err]++; continue; }
                 for (auto &t : ts) { ++tex; if (t.format != TexFormat::Unknown && texLevelSize(t.format, t.width, t.height) == t.mipSizes[0]) ++texOk; }
             }
+            for (auto *ch : x.ofType("nuccChunkClump")) {
+                ++clumps;
+                Skeleton sk;
+                if (parseClump(x, out, *ch, sk, err)) { ++clumpsOk; bones += sk.bones.size(); } else fails[err]++;
+            }
             for (auto *ch : x.ofType("nuccChunkModel")) {
                 ++models;
                 const uint8_t *d = out.data() + ch->dataOffset, *nd = nullptr;
@@ -78,6 +85,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_bxiidn_narutoconnection_nativebrid
     j.kvu("xfbinRead", read).kvu("readFailed", readFail).kvu("bytesDecoded", bytesOut).kvu("xfbinParsed", xfbins - xfbinFail);
     j.kvu("xfbinParseFailed", xfbinFail).kvu("textures", tex).kvu("texturesKnownFormat", texOk);
     j.kvu("models", models).kvu("modelsDecoded", modelsOk).kvu("vertices", st.verts).kvu("triangles", st.tris);
+    j.kvu("clumps", clumps).kvu("clumpsDecoded", clumpsOk).kvu("bones", bones);
     j.key("failures").beginObject();
     for (auto &f : fails) j.kvu(f.first.c_str(), f.second);
     j.endObject();

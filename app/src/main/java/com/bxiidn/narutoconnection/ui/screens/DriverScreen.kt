@@ -34,7 +34,6 @@ import com.bxiidn.narutoconnection.ui.components.KeyValue
 import com.bxiidn.narutoconnection.ui.components.Level
 import com.bxiidn.narutoconnection.ui.components.NscButton
 import com.bxiidn.narutoconnection.ui.components.Panel
-import com.bxiidn.narutoconnection.ui.components.ScreenTitle
 import com.bxiidn.narutoconnection.ui.components.StatusPill
 import com.bxiidn.narutoconnection.ui.theme.Nsc
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +68,7 @@ fun DriverScreen(state: AppState) {
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(0.58f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ScreenTitle("Driver GPU", "Driver bawaan Qualcomm atau Turnip lewat libadrenotools — hanya di dalam proses aplikasi, tanpa root, tanpa mengubah driver sistem.")
+            Text("Driver bawaan Qualcomm atau Turnip lewat libadrenotools — hanya di dalam proses aplikasi, tanpa root, tanpa mengubah driver sistem.", color = Nsc.TextDim, style = MaterialTheme.typography.bodyMedium)
             busy?.let { Panel { Text(it); LinearProgressIndicator(Modifier.fillMaxWidth(), color = Nsc.Chakra) } }
             Panel(title = "Driver bawaan (Qualcomm)") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

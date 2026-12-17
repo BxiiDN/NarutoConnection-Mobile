@@ -56,4 +56,57 @@ class Prefs(ctx: Context) {
     var aspect16x10: Boolean
         get() = sp.getBoolean("aspect16x10", true)
         set(v) = sp.edit().putBoolean("aspect16x10", v).apply()
+
+    /** 0 mati, 1 rendah (1024, 1 tap), 2 sedang (2048, PCF 3x3), 3 tinggi (2048, PCF 5x5). */
+    var shadowQuality: Int
+        get() = sp.getInt("shadowQuality", 2)
+        set(v) = sp.edit().putInt("shadowQuality", v.coerceIn(0, 3)).apply()
+
+    var fxaa: Boolean
+        get() = sp.getBoolean("fxaa", true)
+        set(v) = sp.edit().putBoolean("fxaa", v).apply()
+
+    var bloom: Boolean
+        get() = sp.getBoolean("bloom", true)
+        set(v) = sp.edit().putBoolean("bloom", v).apply()
+
+    /** Particle density: 0 rendah, 1 sedang, 2 tinggi. */
+    var effectsQuality: Int
+        get() = sp.getInt("effectsQuality", 1)
+        set(v) = sp.edit().putInt("effectsQuality", v.coerceIn(0, 2)).apply()
+
+    /** 1, 2, 4, 8 or 16; the renderer clamps it to what the driver supports. */
+    var anisotropy: Int
+        get() = sp.getInt("anisotropy", 4)
+        set(v) = sp.edit().putInt("anisotropy", listOf(1, 2, 4, 8, 16).lastOrNull { it <= v } ?: 1).apply()
+
+    /** 0 (off) .. 1: strength of the contrast-adaptive sharpening pass. */
+    var sharpen: Float
+        get() = sp.getFloat("sharpen", 0f)
+        set(v) = sp.edit().putFloat("sharpen", v.coerceIn(0f, 1f)).apply()
+
+    // ---- Launcher look
+    var animateBackground: Boolean
+        get() = sp.getBoolean("animateBackground", true)
+        set(v) = sp.edit().putBoolean("animateBackground", v).apply()
+
+    // ---- Engine runtime scene (procedural engine content; no game assets)
+    /** -1 terakhir dipakai, 0 jelajah, 1 duel. */
+    var runtimeMode: Int
+        get() = sp.getInt("runtimeMode", 1)
+        set(v) = sp.edit().putInt("runtimeMode", v.coerceIn(-1, 1)).apply()
+
+    /** Engine archetypes: 0 Striker, 1 Brawler. */
+    var playerArchetype: Int
+        get() = sp.getInt("playerArchetype", 0)
+        set(v) = sp.edit().putInt("playerArchetype", v.coerceIn(0, 1)).apply()
+
+    var opponentArchetype: Int
+        get() = sp.getInt("opponentArchetype", 1)
+        set(v) = sp.edit().putInt("opponentArchetype", v.coerceIn(0, 1)).apply()
+
+    /** 0 mudah, 1 normal, 2 sulit. */
+    var aiLevel: Int
+        get() = sp.getInt("aiLevel", 1)
+        set(v) = sp.edit().putInt("aiLevel", v.coerceIn(0, 2)).apply()
 }

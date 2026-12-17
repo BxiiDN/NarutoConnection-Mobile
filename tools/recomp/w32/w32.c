@@ -354,7 +354,8 @@ uint32_t w32_GetCurrentProcessId(void) { return CFG.process_id; }
 uint64_t w32_CreateEventW(uint64_t a, uint32_t manual, uint32_t init, uint64_t name) {
     (void)a; fatalf("CreateEventW(manual=%llu, init=%llu, name=0x%llx): event belum dimodelkan", manual, init, name);
 }
-uint32_t w32_CloseHandle(uint64_t h) { fatalf("CloseHandle(0x%llx): handle tidak dikenal%.0llu%.0llu", h, 0, 0); }
+int w32_fs_is_handle(uint64_t h) __attribute__((weak)); int w32_fs_close(uint64_t h) __attribute__((weak));
+uint32_t w32_CloseHandle(uint64_t h) { if (w32_fs_is_handle && w32_fs_is_handle(h)) return (uint32_t)w32_fs_close(h); fatalf("CloseHandle(0x%llx): handle tidak dikenal%.0llu%.0llu", h, 0, 0); }
 
 /* --- status CRT (milik CRT, bukan memori game) --- */
 static uint32_t g_apptype, g_fmode, g_thrloc = 2 /* _DISABLE_PER_THREAD_LOCALE */;

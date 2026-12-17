@@ -17,7 +17,8 @@ mkdir -p "$OUT/objcache"
 "$PY" "$HERE/crt_roots.py" "$EXE" "$N" > "$OUT/roots.txt"
 touch "$OUT/found_roots.txt"
 CF=(-O1 -ffp-contract=off -fno-fast-math -w -I"$P" -I"$P/w32" -I"$HERE" -I"$OUT")
-cc "${CF[@]}" -masm=intel -o "$OUT/start_ref" "$HERE/init_ref.c" "$P/w32/w32_ref.c" "$P/w32/w32.c" "$P/recomp_rt.c" -lm
+"$PY" "$P/w32/gen_api.py" >/dev/null
+cc "${CF[@]}" -DW32_REF -masm=intel -o "$OUT/start_ref" "$HERE/init_ref.c" "$P/w32/w32_ref.c" "$P/w32/w32.c" "$P/recomp_rt.c" "$P"/w32/api_*.c -lm -lpthread
 cc "${CF[@]}" -c -o "$OUT/rt.o" "$P/recomp_rt.c"; cc "${CF[@]}" -c -o "$OUT/w32.o" "$P/w32/w32.c"
 cc "${CF[@]}" -c -o "$OUT/w32_rec.o" "$P/w32/w32_rec.c"; cc "${CF[@]}" -c -o "$OUT/init_rec.o" "$HERE/init_rec.c"
 export NSCM_XC_LIMIT="$N"
@@ -27,11 +28,12 @@ if [[ ! -s "$OUT/ref.txt" || "${REF_AGAIN:-0}" == 1 ]]; then
   echo "referensi x86 asli: exit $?"; grep -v "^\[game" "$OUT/ref.err" | tail -3
 fi
 compile_part() {  # $1 = part .c ; cache by content hash (plus header hash)
-  local c="$1" h; h=$( (sha1sum < "$c"; sha1sum < "$OUT/start_recomp.c.h") | sha1sum | cut -c1-40)
+  local c="$1" h; h=$( (sha1sum < "$c"; sha1sum < "$OUT/start_recomp.c.h"; sha1sum < "$RT_H") | sha1sum | cut -c1-40)
   local o="$OUT/objcache/$h.o"
   [[ -s "$o" ]] || cc "${CF[@]}" -O0 -c -o "$o.tmp" "$c" && mv -f "$o.tmp" "$o" 2>/dev/null
   echo "$o"
 }
+export RT_H="$P/recomp_rt.h"
 export -f compile_part; export OUT; export CF_STR="${CF[*]}"
 rc=1
 for it in $(seq 1 "${MAX_ITER:-400}"); do

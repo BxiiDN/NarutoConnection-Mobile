@@ -11,7 +11,8 @@ mkdir -p "$OUT"
 "$PY" "$HERE/crt_roots.py" "$EXE" "$N" > "$OUT/roots.txt"
 touch "$OUT/found_roots.txt"
 CF=(-O1 -ffp-contract=off -fno-fast-math -w -I"$P" -I"$P/w32" -I"$HERE")
-cc "${CF[@]}" -masm=intel -o "$OUT/start_ref" "$HERE/init_ref.c" "$P/w32/w32_ref.c" "$P/w32/w32.c" "$P/recomp_rt.c" -lm
+"$PY" "$P/w32/gen_api.py" >/dev/null
+cc "${CF[@]}" -DW32_REF -masm=intel -o "$OUT/start_ref" "$HERE/init_ref.c" "$P/w32/w32_ref.c" "$P/w32/w32.c" "$P/recomp_rt.c" "$P"/w32/api_*.c -lm -lpthread
 cc "${CF[@]}" -c -o "$OUT/rt.o" "$P/recomp_rt.c"; cc "${CF[@]}" -c -o "$OUT/w32.o" "$P/w32/w32.c"
 cc "${CF[@]}" -c -o "$OUT/w32_rec.o" "$P/w32/w32_rec.c"; cc "${CF[@]}" -c -o "$OUT/init_rec.o" "$HERE/init_rec.c"
 export NSCM_XC_LIMIT="$N"

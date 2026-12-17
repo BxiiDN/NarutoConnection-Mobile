@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,8 +19,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -57,9 +63,12 @@ fun TouchOverlay(
     onMove: (String, Float, Float) -> Unit,
     onInput: (Set<GameAction>, Float, Float) -> Unit,
     modifier: Modifier = Modifier,
+    /** Preview width / real screen width, so a smaller preview shows buttons in true proportion. */
+    sizeScale: Float = 1f,
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
+    val k by rememberUpdatedState(sizeScale)
     val touches = remember { mutableStateMapOf<PointerId, Touch>() }
     val currentLayout by rememberUpdatedState(layout)
     val currentEdit by rememberUpdatedState(editMode)
@@ -70,7 +79,7 @@ fun TouchOverlay(
     var stickKnob by remember { mutableStateOf(Offset.Zero) }
 
     fun centerPx(e: ControlElement) = Offset(e.x * size.width, e.y * size.height)
-    fun radiusPx(e: ControlElement) = with(density) { (e.sizeDp / 2f).dp.toPx() }
+    fun radiusPx(e: ControlElement) = with(density) { (e.sizeDp * k / 2f).dp.toPx() }
 
     fun hit(p: Offset): ControlElement? = currentLayout.elements.filter { it.visible }.map { e ->
         e to hypot(p.x - centerPx(e).x, p.y - centerPx(e).y) / (radiusPx(e) * e.hitboxScale)
@@ -165,43 +174,75 @@ fun TouchOverlay(
                     .border(1.dp, Nsc.Bad.copy(alpha = 0.5f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("Area HUD (bar HP, chakra, Storm, timer) — jangan ditutup tombol", color = Nsc.Bad, fontSize = 13.sp)
+                Text("Area HUD game (bar HP, chakra, timer): biarkan kosong", color = Nsc.Bad, fontSize = 13.sp)
             }
         }
         for (e in layout.elements.filter { it.visible }) {
-            val d = e.sizeDp
+            val d = e.sizeDp * sizeScale
             val c = centerPx(e)
             val px = with(density) { (d / 2f).dp.toPx() }
             val selected = editMode && e.id == selectedId
+            val hot = e.mapping == GameAction.ATTACK.name || e.mapping == GameAction.AWAKENING.name || e.kind == ElementKind.COMBO
             val pressed = e.id in pressedIds
-            val base = when (e.kind) {
-                ElementKind.STICK -> Nsc.Blue
-                ElementKind.COMBO -> Nsc.Chakra
-                ElementKind.DPAD -> Nsc.Blue
-                ElementKind.BUTTON -> if (e.mapping == GameAction.ATTACK.name) Nsc.Orange else Color.White
-            }
             Box(
-                Modifier
-                    .offset { IntOffset((c.x - px).roundToInt(), (c.y - px).roundToInt()) }
-                    .size(d.dp)
-                    .background(base.copy(alpha = e.opacity * (if (pressed) 0.75f else 0.28f)), if (e.kind == ElementKind.DPAD) RoundedCornerShape(18.dp) else CircleShape)
-                    .border(if (selected) 3.dp else 1.5.dp, if (selected) Nsc.Orange else base.copy(alpha = e.opacity), if (e.kind == ElementKind.DPAD) RoundedCornerShape(18.dp) else CircleShape),
+                Modifier.offset { IntOffset((c.x - px).roundToInt(), (c.y - px).roundToInt()) }.size(d.dp)
+                    .drawBehind { drawControl(e, hot, pressed, selected, stickKnob) },
                 contentAlignment = Alignment.Center,
             ) {
-                if (e.kind == ElementKind.STICK) {
-                    val k = stickKnob
-                    Box(
-                        Modifier.offset { IntOffset((k.x * px * 0.6f).roundToInt(), (k.y * px * 0.6f).roundToInt()) }
-                            .size((d * 0.42f).dp)
-                            .background(Nsc.Chakra.copy(alpha = e.opacity), CircleShape),
-                    )
-                }
                 Text(
-                    e.label, color = Color.White.copy(alpha = (e.opacity + 0.35f).coerceAtMost(1f)), fontWeight = FontWeight.Bold,
-                    fontSize = if (d < 56) 10.sp else 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(2.dp),
+                    e.label, color = Color.White.copy(alpha = (e.opacity + 0.35f).coerceAtMost(1f)), fontWeight = if (hot) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = with(density) { labelSize(e, d).dp.toSp() }, lineHeight = with(density) { (labelSize(e, d) * 1.15f).dp.toSp() },
+                    softWrap = e.label.length > ONE_LINE, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(2.dp),
                 )
             }
         }
+    }
+}
+
+private const val ONE_LINE = 9
+
+/** Largest text size (dp) at which the widest line of the label fits inside a control of [d] dp. */
+private fun labelSize(e: ControlElement, d: Float): Float {
+    if (e.kind == ElementKind.STICK) return d * 0.085f
+    val widest = if (e.label.length > ONE_LINE) e.label.split(' ').maxOf { it.length } else e.label.length
+    return minOf(d * 0.205f, d * 0.80f / (widest * 0.56f)).coerceIn(4f, 24f)
+}
+
+private val RING = Color(0xFFE0A383)
+
+/** Dark glass button with a double ring; attack, awakening and combos glow orange. */
+private fun DrawScope.drawControl(e: ControlElement, hot: Boolean, pressed: Boolean, selected: Boolean, knob: Offset) {
+    val r = size.minDimension / 2f
+    val a = (e.opacity + 0.2f).coerceAtMost(1f)
+    val ring = if (selected) Color.White else if (hot) Nsc.Orange else RING
+    val glow = if (hot) Nsc.Red else Nsc.Orange
+    val line = Stroke((r * 0.055f).coerceAtLeast(1.5.dp.toPx()))
+    drawCircle(Brush.radialGradient(0.80f to glow.copy(alpha = 0.40f * a), 1f to Color.Transparent, center = center, radius = r * 1.22f), r * 1.22f)
+    if (e.kind == ElementKind.DPAD) {
+        val arm = r * 0.62f
+        val cr = CornerRadius(r * 0.14f)
+        for (s in listOf(Size(2 * r, arm), Size(arm, 2 * r))) {
+            val o = Offset(center.x - s.width / 2, center.y - s.height / 2)
+            drawRoundRect(Color(0xFF303236).copy(alpha = e.opacity), o, s, cr)
+            drawRoundRect(ring.copy(alpha = a * 0.7f), o, s, cr, style = Stroke(line.width * 0.7f))
+        }
+        return
+    }
+    val fill = when { pressed -> Nsc.Orange; hot -> Color(0xFF6B2A14); else -> Color(0xFF303236) }
+    drawCircle(fill.copy(alpha = e.opacity), r * 0.95f)
+    drawCircle(ring.copy(alpha = a), r * 0.96f, style = line)
+    drawCircle(Color.White.copy(alpha = 0.22f * a), r * 0.82f, style = Stroke(line.width * 0.5f))
+    if (e.kind == ElementKind.STICK) {
+        for (i in 0 until 4) {
+            val ang = i * 90f
+            rotate(ang) {
+                val t = r * 0.075f; val y = center.y - r * 0.68f
+                drawPath(Path().apply { moveTo(center.x, y - t); lineTo(center.x + t * 1.2f, y + t * 0.7f); lineTo(center.x - t * 1.2f, y + t * 0.7f); close() }, Color.White.copy(alpha = 0.5f * a))
+            }
+        }
+        val kc = center + Offset(knob.x * r * 0.55f, knob.y * r * 0.55f)
+        drawCircle(Color(0xFF3A3A3D).copy(alpha = a), r * 0.40f, kc)
+        drawCircle(RING.copy(alpha = a), r * 0.40f, kc, style = line)
     }
 }
 

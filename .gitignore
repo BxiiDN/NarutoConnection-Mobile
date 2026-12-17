@@ -15,3 +15,6 @@ ci-out/
 *.recomp.c
 *.part*.c
 __pycache__/
+
+# Keluaran uji lokal
+/app/build/screenshots/

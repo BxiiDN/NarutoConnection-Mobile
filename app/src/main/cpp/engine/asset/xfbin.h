@@ -15,6 +15,7 @@ struct XfbinChunk {
     uint32_t dataSize = 0;
     uint32_t page = 0;        // page ordinal
     uint32_t mapIndex = 0;    // global chunk-map index
+    uint32_t pageBase = 0;    // offset into Xfbin::mapIndices of this chunk's page (for page-relative ids)
 };
 
 struct Xfbin {
@@ -29,6 +30,13 @@ struct Xfbin {
     const std::string &name(const XfbinChunk &c) const { return names[c.nameIndex]; }
     const std::string &path(const XfbinChunk &c) const { return paths[c.pathIndex]; }
     std::vector<const XfbinChunk *> ofType(const std::string &t) const;
+    // Resolves a page-relative id stored inside chunk data (e.g. clump bone/model ids) to a chunk-map entry.
+    const Map *resolve(const XfbinChunk &from, uint32_t id) const {
+        uint32_t g = from.pageBase + id;
+        return g < mapIndices.size() && mapIndices[g] < maps.size() ? &maps[mapIndices[g]] : nullptr;
+    }
+    // Finds the chunk whose map entry is m (first match in the same page as `from`, else anywhere).
+    const XfbinChunk *chunkFor(const Map *m, const XfbinChunk &from) const;
 };
 
 bool parseXfbin(const std::vector<uint8_t> &buf, Xfbin &out, std::string &err);

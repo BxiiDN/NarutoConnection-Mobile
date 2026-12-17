@@ -1,0 +1,6 @@
+LIBRARY api-ms-win-crt-time-l1-1-0.dll
+EXPORTS
+_mkgmtime64
+_gmtime64_s
+strftime
+_difftime64

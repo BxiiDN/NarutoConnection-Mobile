@@ -23,8 +23,8 @@ Sumber: panduan kontrol GameSkinny, Outsider Gaming, dan Magic Game World untuk 
 
 ## Layout sentuh
 
-- Editor: Kontrol → Layout sentuh → **Mode edit**: ketuk tombol untuk memilih, seret untuk memindah; panel kanan untuk ukuran, transparansi, area sentuh, sensitivitas & deadzone (stik), pemetaan, tampil/sembunyi.
-- **Mode uji (multitouch)**: setiap jari terikat ke tombol pertama yang disentuh, jadi stik + beberapa tombol bisa ditekan bersamaan.
+- Editor: Controls → Touch Layout: ketuk tombol untuk memilih, seret untuk memindah. Slider di bawah mengatur ukuran dan transparansi (semua tombol bila tidak ada yang dipilih). **More** membuka panel ukuran, transparansi, area sentuh, sensitivitas & deadzone (stik), pemetaan, tampil/sembunyi.
+- **Try Layout** (multitouch): setiap jari terikat ke tombol pertama yang disentuh, jadi stik + beberapa tombol bisa ditekan bersamaan.
 - Area atas 20 % dicadangkan untuk bar HP/chakra/Storm dan timer; editor memberi peringatan bila tombol masuk area itu atau saling tumpuk.
 - Profil: simpan, duplikat, hapus, reset bawaan, impor/ekspor JSON (`format: nsc-touch-layout`).
 

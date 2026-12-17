@@ -27,7 +27,7 @@ data class ControlElement(
 
     val label: String
         get() = when (kind) {
-            ElementKind.STICK -> "Gerak"
+            ElementKind.STICK -> "Analog"
             ElementKind.DPAD -> "Item"
             ElementKind.COMBO -> Combos.byId(mapping)?.label?.substringBefore(" (") ?: mapping
             ElementKind.BUTTON -> shortLabel(GameAction.byName(mapping))
@@ -43,17 +43,17 @@ data class ControlElement(
         )
 
         fun shortLabel(a: GameAction?): String = when (a) {
-            GameAction.ATTACK -> "Serang"
-            GameAction.JUMP -> "Lompat"
+            GameAction.ATTACK -> "Attack"
+            GameAction.JUMP -> "Jump"
             GameAction.NINJUTSU -> "Chakra"
-            GameAction.SHURIKEN -> "Shuriken"
-            GameAction.SUPPORT_1 -> "Sup 1"
-            GameAction.SUPPORT_2 -> "Sup 2"
+            GameAction.SHURIKEN -> "Kunai"
+            GameAction.SUPPORT_1 -> "Support 1"
+            GameAction.SUPPORT_2 -> "Support 2"
             GameAction.SUBSTITUTION -> "Subst."
             GameAction.GUARD -> "Guard"
             GameAction.LEADER_LEFT -> "◀ Leader"
             GameAction.LEADER_RIGHT -> "Leader ▶"
-            GameAction.AWAKENING -> "Awaken"
+            GameAction.AWAKENING -> "Awakening"
             GameAction.PAUSE -> "II"
             GameAction.ITEM_UP, GameAction.ITEM_DOWN, GameAction.ITEM_LEFT, GameAction.ITEM_RIGHT -> "Item"
             null -> "?"
@@ -87,21 +87,21 @@ data class ControlLayout(val name: String, val elements: List<ControlElement>, v
         fun default16x10(): ControlLayout = ControlLayout(
             "Bawaan 16:10",
             listOf(
-                ControlElement("stick", ElementKind.STICK, "MOVE", 0.13f, 0.70f, 190f, 0.45f, 1.35f),
-                ControlElement("attack", ElementKind.BUTTON, GameAction.ATTACK.name, 0.885f, 0.76f, 92f),
-                ControlElement("jump", ElementKind.BUTTON, GameAction.JUMP.name, 0.795f, 0.885f, 70f),
-                ControlElement("ninjutsu", ElementKind.BUTTON, GameAction.NINJUTSU.name, 0.775f, 0.68f, 70f),
-                ControlElement("shuriken", ElementKind.BUTTON, GameAction.SHURIKEN.name, 0.86f, 0.555f, 62f),
-                ControlElement("guard", ElementKind.BUTTON, GameAction.GUARD.name, 0.955f, 0.58f, 64f),
-                ControlElement("subst", ElementKind.BUTTON, GameAction.SUBSTITUTION.name, 0.695f, 0.865f, 60f),
-                ControlElement("sup1", ElementKind.BUTTON, GameAction.SUPPORT_1.name, 0.69f, 0.56f, 54f),
-                ControlElement("sup2", ElementKind.BUTTON, GameAction.SUPPORT_2.name, 0.955f, 0.40f, 54f),
-                ControlElement("ultimate", ElementKind.COMBO, "ULTIMATE", 0.955f, 0.885f, 58f, 0.5f),
-                ControlElement("awaken", ElementKind.BUTTON, GameAction.AWAKENING.name, 0.055f, 0.42f, 52f),
-                ControlElement("leaderL", ElementKind.BUTTON, GameAction.LEADER_LEFT.name, 0.05f, 0.27f, 46f, 0.45f),
-                ControlElement("leaderR", ElementKind.BUTTON, GameAction.LEADER_RIGHT.name, 0.125f, 0.27f, 46f, 0.45f),
-                ControlElement("items", ElementKind.DPAD, "ITEM", 0.30f, 0.87f, 112f, 0.45f),
-                ControlElement("pause", ElementKind.BUTTON, GameAction.PAUSE.name, 0.5f, 0.955f, 40f, 0.4f),
+                ControlElement("stick", ElementKind.STICK, "MOVE", 0.165f, 0.70f, 200f, 0.65f, 1.3f),
+                ControlElement("sup1", ElementKind.BUTTON, GameAction.SUPPORT_1.name, 0.075f, 0.285f, 76f, 0.65f),
+                ControlElement("sup2", ElementKind.BUTTON, GameAction.SUPPORT_2.name, 0.165f, 0.285f, 76f, 0.65f),
+                ControlElement("leaderL", ElementKind.BUTTON, GameAction.LEADER_LEFT.name, 0.04f, 0.45f, 50f, 0.55f),
+                ControlElement("leaderR", ElementKind.BUTTON, GameAction.LEADER_RIGHT.name, 0.29f, 0.45f, 50f, 0.55f),
+                ControlElement("awaken", ElementKind.BUTTON, GameAction.AWAKENING.name, 0.90f, 0.285f, 78f, 0.65f),
+                ControlElement("attack", ElementKind.BUTTON, GameAction.ATTACK.name, 0.82f, 0.69f, 112f, 0.65f),
+                ControlElement("jump", ElementKind.BUTTON, GameAction.JUMP.name, 0.915f, 0.53f, 82f, 0.65f),
+                ControlElement("ninjutsu", ElementKind.BUTTON, GameAction.NINJUTSU.name, 0.715f, 0.59f, 82f, 0.65f),
+                ControlElement("guard", ElementKind.BUTTON, GameAction.GUARD.name, 0.735f, 0.85f, 82f, 0.65f),
+                ControlElement("shuriken", ElementKind.BUTTON, GameAction.SHURIKEN.name, 0.915f, 0.85f, 82f, 0.65f),
+                ControlElement("subst", ElementKind.BUTTON, GameAction.SUBSTITUTION.name, 0.645f, 0.755f, 64f, 0.60f),
+                ControlElement("ultimate", ElementKind.COMBO, "ULTIMATE", 0.81f, 0.45f, 62f, 0.60f),
+                ControlElement("items", ElementKind.DPAD, "ITEM", 0.36f, 0.85f, 104f, 0.55f),
+                ControlElement("pause", ElementKind.BUTTON, GameAction.PAUSE.name, 0.5f, 0.94f, 42f, 0.5f),
             ),
         )
     }

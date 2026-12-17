@@ -30,7 +30,8 @@ class NscApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         // The ":gpuprobe" process only needs the native probe; skip launcher services there.
-        if (Application.getProcessName().endsWith(":gpuprobe")) return
+        val proc = Application.getProcessName()
+        if (proc.endsWith(":gpuprobe") || proc.endsWith(":engine")) return
         services = Services(this)
         AppLog.init(services.paths.logs)
         AppLog.i("App", "start ${packageName} pid=${android.os.Process.myPid()}")

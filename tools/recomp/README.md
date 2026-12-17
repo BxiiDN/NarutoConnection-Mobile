@@ -182,9 +182,21 @@ Instruksi ditambahkan hanya jika muncul di closure jalur startup. Instruksi terb
   zygote belum diuji.
 - Sentinel impor (`0x7FFE…`, `0x7FFF…`) berada di luar VA 39 bit Pad 6. Sentinel ini hanya token di data dan tidak
   pernah dipetakan maupun dieksekusi di ARM64, jadi tidak perlu translasi.
-- Hasil rekompilasi saat ini masih memakai memori guest per halaman (translasi lewat tabel hash + TLB), bukan
-  identity map. Karena reservasi di alamat asli terbukti tersedia, identity map (M3) dapat dikerjakan tanpa
-  translasi alamat.
+- **M3 identity map (10 Des 2026)**: build dengan `-DRT_IDENTITY` memetakan image di ImageBase asli
+  (`MAP_FIXED_NOREPLACE`, isi section dari file, proteksi per section: tulis hanya untuk `IMAGE_SCN_MEM_WRITE`, celah
+  `PROT_NONE`, tanpa `PROT_EXEC`), serta setiap `rt_map` (TEB, stack, commit `VirtualAlloc`) di alamatnya sendiri.
+  `rdN`/`wrN` menjadi satu load/store langsung (`memcpy` tak rata). Akses ke alamat tak terpetakan atau tulis ke
+  halaman read-only menjadi SIGSEGV yang dilaporkan sebagai trap (jalur panggilan guest tetap dicetak). Stack/scratch
+  bawaan harness dipindah ke `0x5_0010_0000`/`0x5_1000_0000` (di bawah VA 39 bit). `NSCM_WATCH` hanya ada di mode
+  halaman. Mode halaman tetap ada untuk diagnosis.
+
+  | Uji | Mode halaman | Identity map |
+  |---|---|---|
+  | Startup CRT → WinMain, host | IDENTIK | **IDENTIK**, DIGEST `0d368754…` |
+  | Startup CRT → WinMain, Pad 6 | IDENTIK | **IDENTIK**, DIGEST `0d368754…` |
+  | CPK penuh 4.012 entri (595,8 MB → 2,61 GB), Pad 6, `-O2` | 84,6 s | **32,9 s (2,6×)**, DIGEST `54873e61…` sama |
+
+  `init/run_start_device.sh` menerima `MEM=identity` dan `TARGET=host`.
 
 ## Bukti 3: startup CRT asli NSUNSC.exe sampai WinMain
 
@@ -250,6 +262,177 @@ Sebelumnya `Memory::Initialize` (`0x1406112E0`) dijalankan sendiri di luar uruta
 hasil rekompilasi berhenti di titik yang sama, yaitu `SetEvent(NULL)` dari `_Init_thread_notify`, karena initializer
 thread-safe statics (`__xi`) belum dijalankan. Itulah alasan target diganti menjadi startup CRT asli yang
 urutannya benar.
+
+### Pembaruan: seluruh 21.705 initializer sampai WinMain (host, 9 Des 2026)
+
+Perbaikan: TEB `StackBase`/`StackLimit` (`gs:[0x8]`/`gs:[0x10]`, dibaca `__chkstk`) diisi sama di kedua sisi; header PE
+dipetakan read-only di ImageBase; target `lea` setelah `int3`, atau setelah `ret` bila sejajar 16 dan di luar rentang
+`.pdata` fungsi lain, diterima sebagai awal fungsi (3.801 entri); cache objek ikut kunci `recomp_rt.h`.
+
+| | Hasil |
+|---|---|
+| Lifting | 33.833 fungsi, 760.416 instruksi, puncak RAM 328 MB, 67 s (WSL 5 GB) |
+| Rekompilasi (host x86-64) | **exit 0, mencapai WinMain** setelah 21.705 initializer `__xc` |
+| Kesetaraan state | **IDENTIK**: 542/542 halaman berubah sama dengan referensi x86 (DIGEST `0d368754…`). Perbedaan terakhir (bendera `thread_local` di TLS +0x342C) berasal dari referensi yang tidak memetakan header PE, sehingga CRT melewatkan callback TLS `DLL_THREAD_ATTACH`; Windows selalu memetakan header, jadi referensi yang diperbaiki |
+| Fungsi gagal di-lift | **0** (dari 236). Tail call `jmp` mundur ke fungsi leaf tanpa `.pdata` diterima bila target tepat setelah `int3`/`ret`, sejajar 4, dan di luar `.pdata` lain. Lompatan bersyarat (`jcc`) ke awal fungsi lain kini menjadi tail call bersyarat, bukan label internal (sebelumnya badan fungsi tujuan ikut tersalin; 3.000 instruksi duplikat hilang). State tetap IDENTIK |
+| ARM64 (Pad 6) | **IDENTIK** (10 Des 2026): `init/run_start_device.sh 999999` mengompilasi silang 57 part (NDK r27, `-O0`, 61 s, biner 61 MB), membaca `NSUNSC.exe` pengguna dari `/storage/emulated/0/NSConnection`, menjalankan 21.705 initializer sampai WinMain dalam ±1 s, exit 0. 542/542 halaman berubah sama dengan referensi x86, DIGEST `0d368754b1c650b1…`. Dispatch tidak langsung 47.585 kali |
+
+WinMain sendiri tetap berhenti di gerbang Steam (docs/STEAMWORKS.md).
+
+## M6: multi-thread ARM64 (10 Des 2026)
+
+Kode hasil rekompilasi sekarang bisa berjalan di banyak thread nyata. Komponen:
+
+- **Atomik di lifter**: instruksi berprefiks `lock` (add/sub/and/or/xor/inc/dec/neg/not/cmpxchg/xadd/bts/btr/btc) dan
+  `xchg` dengan memori diturunkan menjadi loop compare-and-swap atas salinan lokal; register umum dipulihkan sebelum
+  percobaan ulang. Mode identity memakai `__atomic` seq_cst (CASAL/LDAXR di ARM64, full barrier seperti `lock` x86);
+  alamat tak rata (split lock) memakai spinlock global. `bts/btr/btc` string bit = atomik per byte.
+  `mfence/lfence/sfence` = `dmb ish`, `pause` = hint. Mode halaman tidak berubah (satu thread).
+- **Model memori x86 (TSO)** dengan `-DRT_TSO`: load rata = load-acquire (LDAPR, `-march=armv8.2-a+rcpc`), store
+  rata = store-release (STLR); akses tak rata = memcpy + fence.
+- **Thread** (`w32/w32_mt.c`, `-DW32_MT`): setiap thread guest = pthread dengan `cpu_t`, TEB (`gs:`), stack 16 MiB,
+  blok TLS statis yang disalin dari template `IMAGE_TLS_DIRECTORY`, dan callback TLS `DLL_THREAD_ATTACH/DETACH`.
+  `CreateThread`, `_beginthreadex`, `ExitThread`/`_endthreadex` (dari fungsi bersarang), `CREATE_SUSPENDED` +
+  `ResumeThread`, `GetExitCodeThread`, `GetCurrentThreadId` per thread, prioritas/afinitas (dicatat).
+- **Sinkronisasi**: event (manual/auto), semaphore, mutex kernel (rekursif, bukan pemilik → gagal), `WaitForSingleObject(Ex)`,
+  `WaitForMultipleObjects` (any/all, timeout), `CRITICAL_SECTION` (rekursif, `TryEnter`; state di field guest seperti
+  w32.c), SRW lock, condition variable (CS dan SRW), `Sleep/SleepEx/SwitchToThread`, `TlsAlloc/Get/Set/Free` di
+  `TEB.TlsSlots`, `Fls*` dengan callback. Fungsi `w32.c` yang ber-state (heap, VirtualAlloc, jam) diserialkan.
+  Belum dimodelkan → trap: objek bernama, `SuspendThread` thread yang berjalan, APC/wait alertable.
+
+**Uji M6** (`m6/run_m6.sh [--device]`, PE uji milik proyek `m6_test.cpp` + `m6_tls.c`, clang x86_64-pc-windows-msvc +
+lld-link, 53 thread). Hasil dibandingkan dengan nilai analitis:
+
+| Uji | Isi | Host | Pad 6 |
+|---|---|---|---|
+| `t_interlocked` | 8 thread × (200k `lock xadd` + 100k loop `lock cmpxchg`) = 4.000.000 | OK | OK |
+| `t_critsec` | 8 × 100k kenaikan di CS rekursif + TryEnter | OK | OK |
+| `t_srw` | 4 penulis menjaga a == b, 4 pembaca memeriksa (0 pelanggaran) | OK | OK |
+| `t_events` | ping-pong 20k ronde event auto-reset | OK | OK |
+| `t_semaphore` | buffer 16 slot, 4 produsen/4 konsumen × 20k; Release melebihi maks gagal | OK | OK |
+| `t_mutex` | mutex kernel rekursif 4 × 20k; ReleaseMutex bukan pemilik gagal | OK | OK |
+| `t_tls` | `TlsAlloc` per thread + `thread_local` dengan nilai awal template | OK | OK |
+| `t_condvar` | antrean 8 slot, 1 produsen/2 konsumen, `SleepConditionVariableCS` | OK | OK |
+| `t_exit` | `ExitThread(77)` bersarang, `_endthreadex(55)`, suspended belum berjalan sebelum Resume | OK | OK |
+| `t_litmus` | message passing 2 juta iterasi: pelanggaran urutan | 0 | **0** |
+| `t_tlscb` | callback TLS attach/detach = 53/53 | OK | OK |
+
+DIGEST host = Pad 6 = `7594a12f4f420ffa…`. Kontrol negatif di Pad 6: tanpa atomik nyata (`VARIANT=noatomic`)
+`t_interlocked` = **853.929** (seharusnya 4.000.000); tanpa TSO (`VARIANT=notso`) litmus = **93.502 pelanggaran**.
+Keduanya membuktikan atomik dan TSO memang diperlukan dan bekerja di Snapdragon 870.
+
+Catatan kinerja: semua objek memakai satu mutex/condvar global; `t_critsec` 1,9 s di Pad 6 (800k Enter/Leave
+berebut). Optimasi per objek menyusul setelah profil game nyata. Slot thread (TEB/stack) belum dipakai ulang
+(batas 256 thread seumur proses).
+
+## M7: sistem file Win32 (10 Des 2026)
+
+`w32/w32_fs.c` memetakan ruang nama Windows yang dilihat game ke POSIX (host dan Android):
+
+| Path game | Path nyata | Akses |
+|---|---|---|
+| `C:\NSUNSC\...` dan path relatif | folder NSConnection milik pengguna | hanya baca |
+| `C:\NSCSAVE\...` | folder save aplikasi | baca/tulis/hapus/buat direktori |
+| lainnya | - | `ERROR_PATH_NOT_FOUND` |
+
+Nama dicocokkan per komponen tanpa peka huruf (seperti NTFS); `/` dan `\\?\` diterima. Error terakhir disimpan di
+`TEB.LastErrorValue` thread pemanggil. Fungsi: `CreateFileA/W` (lima disposition, `FILE_FLAG_BACKUP_SEMANTICS` untuk
+direktori), `ReadFile/WriteFile` (sinkron, atau dengan OVERLAPPED: offset dari struktur, hasil di
+`Internal/InternalHigh`, event diberi sinyal, EOF → `ERROR_HANDLE_EOF`), `SetFilePointer(Ex)`, `GetFileSize(Ex)`,
+`GetFileType`, `FlushFileBuffers`, `SetEndOfFile`, `GetFileInformationByHandleEx(FileStandardInfo)`,
+`GetFileAttributesA/W`, `CreateDirectoryA/W`, `RemoveDirectoryW`, `DeleteFileA/W`, `MoveFileA/W`, `CopyFileW`,
+`FindFirstFileA/W` + `FindNextFileW` + `FindClose` (wildcard `*`/`?`), `GetModuleFileNameA`, `GetCurrentDirectoryW`,
+`GetLastError/SetLastError`. Belum dimodelkan → trap: kelas info lain, `GetModuleFileName` modul lain.
+
+**Uji M7** (`m7/run_m7.sh [--device]`, PE uji milik proyek; harness membuat data uji sendiri, tanpa aset game):
+`t_read` (nama beda huruf), `t_seek`, `t_overlapped`, `t_denied` (tulis di akar game → 5, path asing → 3, tidak ada → 2),
+`t_save` (183/80/145, pindah, salin, hapus), `t_find`, `t_attrs`, `t_mtread` (4 thread, handle masing-masing).
+Host dan Pad 6: **8/8 OK**, DIGEST sama `84f93f77…`, akar game tidak berubah. Startup game sampai WinMain dengan
+`w32_mt.c` + `w32_fs.c` ditautkan: tetap identik dengan x86 di Pad 6.
+
+## Impor satu sumber dan M8: kesesuaian terhadap Windows asli (10 Des 2026)
+
+**Satu sumber.** Impor baru ditulis sekali di `w32/api_*.c` sebagai fungsi C bertipe nyata dengan penanda
+`/*@ DLL Nama */`. `w32/gen_api.py` menghasilkan `w32/api_gen.c`: wrapper `imp_*` untuk hasil rekompilasi (argumen
+ABI Windows x64 dari `cpu_t`, float/double di xmm) dan tabel bind `ms_abi` untuk referensi x86 (`-DW32_REF`).
+Memori guest = memori host di mode identity dan di referensi, jadi pointer dipakai langsung. Error terakhir dan
+errno ada di TEB thread pemanggil (`gs:[0x68]`, TEB+0xF000). `w32_env` memegang nilai lingkungan (jam, locale,
+memori, disk): bawaan deterministik untuk uji, launcher mengisi nilai nyata.
+
+| File | Isi |
+|---|---|
+| `api_fs.c` | sistem file (port `w32_fs.c`, kini juga dipakai referensi x86), file mapping baca, INI `GetPrivateProfile*` |
+| `api_kernel32.c` | direktori kerja, command line, waktu sistem/FILETIME, zona waktu, locale/LCID, `MultiByteToWideChar`/`WideCharToMultiByte`, memori/disk, versi, modul |
+| `api_crt.c` | ctype, string sempit/lebar, `_s` (pelanggaran = trap seperti invalid parameter handler), strtol/strtod dkk (long 32 bit), itoa, rand (LCG MSVC), qsort/bsearch_s (pembanding guest), errno, getenv, locale "C" |
+| `api_math.c` | 43 fungsi math; aturan NaN x86 (NaN yang dihasilkan = indefinite negatif) |
+| `api_time.c` | `_time64`, clock, gmtime/localtime/mkgmtime/mktime, `_ftime64`, strftime |
+
+**Survei setelah WinMain** (`init/survey_winmain.sh`): `NSUNSC.exe` x86 asli dijalankan melewati WinMain dengan
+lapisan ini. WinMain memanggil `GetCurrentDirectoryW`, `lstrcatW`, `GetPrivateProfileIntW` (berhasil), lalu
+`SteamAPI_RestartAppIfNecessary` dan berhenti di sana: tidak ada klien Steam di PC Linux maupun Android, dan
+Steamworks tidak dipalsukan. Komponen setelah titik itu diuji terpisah.
+
+**Uji M8** (`m8/run_m8.sh [--device]`): PE uji milik proyek dijalankan di **Windows asli** (dari WSL, KERNEL32/UCRT
+sungguhan) sebagai acuan, lalu sebagai kode hasil rekompilasi di host dan Pad 6; `compare.py` membandingkan.
+
+| | Nilai eksak sama dengan Windows | Matematika transenden (299 nilai) |
+|---|---|---|
+| host x86-64 (glibc) | **3332/3332** | 284 identik bit, maks 1 ULP |
+| Pad 6 ARM64 (bionic) | **3332/3332** | 287 identik bit, maks 1 ULP |
+
+Perbedaan yang ditemukan uji ini lalu diperbaiki sesuai perilaku Windows yang terukur: tabel ctype "C" UCRT
+(huruf tanpa bit `_ALPHA`), `strtol("0x")` tanpa konversi, strtod tanpa ERANGE untuk subnormal dan NaN UCRT
+`0x7fff…`, batas `_gmtime64_s` ±12 jam dan `tm_wday` untuk waktu negatif, `strftime` `%c`/`%#x`/`%#d`, bit 63
+`VerSetConditionMask`, pemulihan galat UTF-8 Windows (lead + byte kedua di luar rentang ketat = satu U+FFFD),
+surrogate ke ANSI per unit, dan **NaN ARM64 vs x86** (`sqrtf(-1)`: Windows `0xffc00000`, bionic `0x7fc00000`).
+Lifter: `movapd`/`movupd` ditambahkan (alias pemindahan `movaps`/`movups`).
+M6, M7, dan startup sampai WinMain (Pad 6, mode MT) tetap identik; referensi x86 dengan lapisan baru menghasilkan
+`ref.txt` yang sama byte per byte.
+
+## M9: penanganan exception x64 (10 Des 2026)
+
+Game memakai exception C++ secara nyata: 17.918 fungsi ber-`__CxxFrameHandler4` (588 dengan blok try,
+590 funclet catch), 557 fungsi `__CxxFrameHandler3`, 17 fungsi SEH (`__C_specific_handler`), 695 panggilan
+`_CxxThrowException`, 16 `setjmp`, 2 `longjmp`. Semua handler dikenali dari `.pdata`/`.xdata` (termasuk pembungkus
+GS lokal `__GSHandlerCheck_EH4`/`_EH`/`_SEH` yang dikenali dari kode yang dipanggilnya).
+
+**Lifter** (`eh_meta.py`): membaca FuncInfo FH4 (format terkompresi `ehdata4_export.h`) dan FH3, lalu
+(1) funclet catch/unwind, destruktor `DtorWithObj`, filter, handler `__finally`, dan fungsi yang dirujuk
+`ThrowInfo` (destruktor objek, copy constructor `CatchableType`; semuanya RVA tanpa relokasi) dijadikan akar;
+(2) alamat lanjut setelah catch (metadata FH4 atau `lea rax, [lanjutan]` di funclet), target `__except`, dan alamat
+setelah `call setjmp` menjadi **label resume**. Fungsi berlabel resume dibagi menjadi badan `b_X(c, cont)` dan
+pembungkus `f_X` yang memasang titik pendaratan (`rt_ehrec`, `sigsetjmp`).
+
+**Runtime** (`rt_eh.c`, satu unit dengan `recomp_rt.c`): unwinder virtual mengikuti unwind code x64 di memori stack
+guest (alamat kembali dan register nonvolatil yang disimpan kode asli, termasuk xmm6–15), lalu urutan vcruntime x64:
+fase 1 mencari catch (state IP→state, rentang try, kecocokan tipe per nama `TypeDescriptor`, const/volatile/
+reference, `catch(...)`), fase 2 membangun objek catch (salin sederhana, copy constructor, basis virtual
+`__AdjustPointer`), menjalankan destruktor frame dalam→luar, unwind frame target sampai `tryLow`, memanggil funclet
+catch (rdx = establisher frame), menghancurkan objek exception kecuali di-rethrow atau masih dipegang catch luar,
+memulihkan konteks frame target, lalu `siglongjmp` ke pembungkus fungsi target yang masuk lagi di label lanjutan.
+`throw;` memakai catch aktif per thread; exception yang keluar dari funclet catch melanjutkan pencarian di frame induk
+dengan state `catchHigh` (unwind dari `tryLow`). `setjmp`/`longjmp` (`_JUMP_BUFFER` x64, unwind frame antara bila
+`Frame != 0`), `RtlCaptureContext`/`RtlLookupFunctionEntry`/`RtlVirtualUnwind`, `__std_exception_copy/destroy`.
+Exception yang tidak tertangkap, `noexcept`, dan exception dari destruktor saat unwind = trap (Windows memanggil
+`std::terminate`). Filter `__except` berupa fungsi belum didukung untuk exception C++ (trap dengan alamat); 17
+fungsi SEH game memakai konstanta `EXCEPTION_EXECUTE_HANDLER` atau hanya `__finally`.
+
+**Uji M9** (`m9/run_m9.sh [--device]`): PE uji milik proyek dikompilasi **MSVC** (`cl` 19.44, `/O2 /EHs /GS`, satu
+unit `/d2FH4-` untuk FH3, satu unit C untuk SEH dan setjmp), dijalankan di Windows asli sebagai acuan, lalu dilift dan
+dijalankan di host dan Pad 6. Isi uji: catch berdasarkan nilai/reference/pointer/`...`, hierarki 3 tingkat, basis
+virtual, `std::exception`/`bad_alloc`, rethrow (1 dan 2 tingkat), exception baru di dalam catch, try di dalam catch,
+exception keluar dari catch yang punya objek lokal, 300 iterasi lewat fungsi ber-cookie GS, panggilan tidak langsung,
+FH3↔FH4 dua arah, exception C++ melewati `__except`/`__finally`, 5 kali `longjmp`, jalan stack dengan API unwind,
+dan dua thread yang masing-masing melempar 400 exception (TLS statis `__declspec(thread)`).
+Urutan kejadian (konstruktor, copy, destruktor, catch) dibandingkan baris demi baris:
+
+| | Hasil |
+|---|---|
+| host x86-64 | **IDENTIK**, 782/782 kejadian |
+| Pad 6 ARM64 | **IDENTIK**, 782/782 kejadian |
+
+Startup NSUNSC.exe sampai WinMain dengan lifter baru: 35.297 fungsi (+1.464 funclet dan destruktor), 0 stub gagal,
+state host IDENTIK dengan referensi x86, DIGEST `0d368754…` tidak berubah.
 
 ## Peta hambatan menuju inisialisasi game (bukti kode)
 

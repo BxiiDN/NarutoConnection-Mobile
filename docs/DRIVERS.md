@@ -21,3 +21,23 @@ Proses `:gpuprobe` memuat driver, membuat instance & device Vulkan, mencatat pro
 | Sumber Mesa | gitlab.freedesktop.org/mesa/mesa | penerbit asli |
 
 **Belum ada rekomendasi.** Rekomendasi harus berasal dari perbandingan pada pertandingan dan pengaturan yang sama di Pad 6 (kesalahan visual, crash, frame time, FPS, RAM). Itu baru mungkin setelah runtime game ada. Hasil uji sintetis ditandai `"synthetic": true` dan tidak dipakai sebagai dasar rekomendasi.
+
+## Hasil Pad 6: Qualcomm bawaan vs Turnip (10 Des 2026, lewat adb)
+
+Paket Turnip: `Turnip_v26.0.0_R8.zip` dari [K11MCH1/AdrenoToolsDrivers](https://github.com/K11MCH1/AdrenoToolsDrivers/releases/tag/v26.0.0-rc08)
+(SHA-256 `e634db0f…3715`), diimpor lewat Driver → *Impor paket driver*. Tidak disertakan di APK.
+
+| | Qualcomm bawaan | Turnip (Mesa 26.0.0-devel) |
+|---|---|---|
+| Versi Vulkan | 1.1.128 (driver 0.530.0) | **1.3.335** |
+| Tekstur BC (format DDS/D3D11 PC) | **tidak** (dekode CPU) | **ya, native** |
+| Uji proses terpisah (beban sintetis) | lulus | lulus |
+| Uji renderer | LULUS, tanpa batas 2572 FPS | LULUS, tanpa batas 3330 FPS |
+| Runtime engine 2115×1322, cap 60 | 59,6 FPS, p99 34–40 ms | 59,1 FPS, p99 41,4 ms |
+
+Keduanya menyentuh batas 60 FPS di runtime, jadi angka runtime belum membedakan kecepatan GPU. Untuk lapisan
+D3D11→Vulkan, Turnip lebih cocok: tekstur BC game bisa diunggah langsung dan fitur Vulkan 1.3 tersedia.
+
+Perbaikan validator: build Turnip untuk Android adalah **modul HAL Vulkan** yang hanya mengekspor `HMI`
+(bentuk yang dimuat `libvulkan.so` dan dialihkan libadrenotools), bukan ICD gaya desktop (`vk_icd*`). Validator
+sebelumnya menolaknya sebagai "bukan driver Vulkan"; sekarang `HMI` diterima.

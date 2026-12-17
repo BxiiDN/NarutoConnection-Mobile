@@ -27,19 +27,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -60,6 +61,8 @@ import com.bxiidn.narutoconnection.controls.TouchOverlay
 import com.bxiidn.narutoconnection.controls.layoutWarnings
 import com.bxiidn.narutoconnection.input.InputSource
 import com.bxiidn.narutoconnection.ui.AppState
+import com.bxiidn.narutoconnection.ui.components.BottomBar
+import com.bxiidn.narutoconnection.ui.components.FireSlider
 import com.bxiidn.narutoconnection.ui.components.KeyValue
 import com.bxiidn.narutoconnection.ui.components.Level
 import com.bxiidn.narutoconnection.ui.components.NscButton
@@ -68,22 +71,22 @@ import com.bxiidn.narutoconnection.ui.components.ScreenTitle
 import com.bxiidn.narutoconnection.ui.components.StatusPill
 import com.bxiidn.narutoconnection.ui.theme.Nsc
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 @Composable
 fun ControlsScreen(state: AppState) {
     var tab by remember { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ScreenTitle("Kontrol", "Layout sentuh khusus arena, gamepad USB/Bluetooth, remap, dan uji input.")
-        TabRow(selectedTabIndex = tab, containerColor = Nsc.Panel, contentColor = Nsc.Orange) {
-            listOf("Layout sentuh", "Gamepad", "Bluetooth", "Uji input").forEachIndexed { i, t ->
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 40.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { ScreenTitle("Touch Control Settings") }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("Touch Layout", "Gamepad", "Bluetooth", "Input Test").forEachIndexed { i, t ->
+                    NscButton(t, { tab = i }, height = 38.dp, tint = tab == i)
+                }
             }
         }
-        when (tab) {
-            0 -> LayoutEditor(state)
-            1 -> GamepadPanel(state)
-            2 -> BluetoothPanel(state)
-            else -> InputTestPanel(state)
+        if (tab == 0) LayoutEditor(state) else Box(Modifier.weight(1f).fillMaxWidth().padding(start = 40.dp, end = 40.dp, top = 6.dp, bottom = 12.dp)) {
+            when (tab) { 1 -> GamepadPanel(state); 2 -> BluetoothPanel(state); else -> InputTestPanel(state) }
         }
     }
 }
@@ -116,7 +119,7 @@ private fun LayoutEditor(state: AppState) {
             val l = ControlLayout.fromJson(JSONObject(text))
             val name = ControlProfiles.sanitize(l.name)
             profiles.save(name, l)
-            profileName = name; layout = l; dirty = false
+            profileName = name; layout = l; selected = null; dirty = false
             state.toast("Layout '$name' diimpor.")
         }.onFailure { state.toast("Impor gagal: ${it.message}") }
     }
@@ -125,18 +128,29 @@ private fun LayoutEditor(state: AppState) {
         layout = layout.copy(elements = layout.elements.map { if (it.id == e.id) e else it }); dirty = true
     }
 
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(0.64f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var more by remember { mutableStateOf(false) }
+    var sizePct by remember { mutableFloatStateOf(100f) }   // applied to every button since the layout was loaded
+    val screen = ctx.resources.displayMetrics.let { maxOf(it.widthPixels, it.heightPixels) / it.density to minOf(it.widthPixels, it.heightPixels) / it.density }
+    fun replace(l: ControlLayout, changed: Boolean) { layout = l; selected = null; dirty = changed; sizePct = 100f }
+    fun apply() { profiles.save(profileName, layout.copy(name = profileName)); prefs.activeControlProfile = profileName; dirty = false; sizePct = 100f; state.toast("Layout '$profileName' disimpan dan dipakai.") }
+
+    Column(Modifier.fillMaxSize()) {
+    Row(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(0.64f).fillMaxHeight().padding(start = if (more) 24.dp else 40.dp, end = if (more) 12.dp else 40.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
             BoxWithConstraints(
-                Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(Color(0xFF0D1220), RoundedCornerShape(14.dp))
-                    .border(1.dp, Nsc.Blue.copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
+                Modifier.aspectRatio(16f / 10f, matchHeightConstraintsFirst = !more).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0C0D10))
+                    .border(1.dp, Nsc.Line, RoundedCornerShape(12.dp)).drawBehind {
+                        val g = size.width / 24f
+                        for (n in 1 until 24) drawLine(Nsc.Orange.copy(alpha = if (n == 12) 0.22f else 0.10f), Offset(n * g, 0f), Offset(n * g, size.height), 1f)
+                        for (n in 1 until 15) drawLine(Nsc.Orange.copy(alpha = 0.10f), Offset(0f, n * g), Offset(size.width, n * g), 1f)
+                    },
             ) {
-                val warnings = layoutWarnings(layout, maxWidth.value, maxHeight.value)
-                Text("Pratinjau 16:10 (arena)", color = Nsc.TextDim, modifier = Modifier.align(Alignment.Center))
-                if (hideForPad) Text("Gamepad aktif — overlay disembunyikan. Sentuh layar untuk menampilkan.", color = Nsc.Chakra,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
+                val k = maxWidth.value / screen.first
+                val warnings = layoutWarnings(layout, screen.first, screen.first * 10f / 16f)
+                if (hideForPad) Text("Gamepad aktif: overlay disembunyikan. Sentuh layar untuk menampilkan.", color = Nsc.Chakra,
+                    modifier = Modifier.align(Alignment.Center))
                 TouchOverlay(
-                    modifier = Modifier.alpha(if (hideForPad) 0f else 1f),
+                    modifier = Modifier.alpha(if (hideForPad) 0f else 1f), sizeScale = k,
                     layout = layout, editMode = edit, selectedId = selected,
                     onSelect = { selected = it },
                     onMove = { id, x, y -> layout.elements.firstOrNull { it.id == id }?.let { update(it.copy(x = x, y = y)) } },
@@ -145,32 +159,22 @@ private fun LayoutEditor(state: AppState) {
                         state.services.input.setTouch(a, mx, my)
                     },
                 )
-                if (warnings.isNotEmpty()) Text(
-                    warnings.take(3).joinToString("\n"), color = Nsc.Warn, style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = edit, onClick = { edit = true }, label = { Text("Mode edit") })
-                FilterChip(selected = !edit, onClick = { edit = false; selected = null }, label = { Text("Mode uji (multitouch)") })
-                if (!edit) Text(if (pressedText.isEmpty()) "Sentuh tombol…" else pressedText, color = Nsc.Chakra, maxLines = 2)
+                val hint = if (!edit) pressedText.ifEmpty { "Mode uji: sentuh tombol, boleh beberapa sekaligus" } else if (warnings.isNotEmpty()) warnings.take(2).joinToString("\n") else ""
+                if (hint.isNotEmpty()) Text(hint, color = if (edit) Nsc.Warn else Nsc.Chakra, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 34.dp))
             }
         }
-        Column(Modifier.weight(0.36f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Panel(title = "Profil") {
+        if (more) Column(Modifier.weight(0.36f).fillMaxHeight().padding(end = 24.dp, bottom = 10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Panel(Modifier.fillMaxWidth(), title = "Profil") {
                 Box {
                     NscButton("Profil: $profileName ▾", { menu = true })
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         profiles.names().forEach { n ->
                             DropdownMenuItem(text = { Text(n) }, onClick = {
-                                menu = false; profileName = n; layout = profiles.load(n); selected = null; dirty = false
+                                menu = false; profileName = n; replace(profiles.load(n), false)
                             })
                         }
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NscButton("Simpan", { profiles.save(profileName, layout.copy(name = profileName)); prefs.activeControlProfile = profileName; dirty = false; state.toast("Disimpan & dipakai.") }, primary = dirty)
-                    NscButton("Reset bawaan", { layout = ControlLayout.default16x10(); dirty = true })
                 }
                 OutlinedTextField(newName, { newName = it }, label = { Text("Nama profil baru") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -180,7 +184,7 @@ private fun LayoutEditor(state: AppState) {
                     })
                     NscButton("Hapus", {
                         if (profileName == "default") state.toast("Profil default tidak dapat dihapus.") else {
-                            profiles.delete(profileName); profileName = "default"; layout = profiles.load("default")
+                            profiles.delete(profileName); profileName = "default"; prefs.activeControlProfile = "default"; replace(profiles.load("default"), false)
                         }
                     })
                 }
@@ -190,7 +194,7 @@ private fun LayoutEditor(state: AppState) {
                 }
             }
             val sel = layout.elements.firstOrNull { it.id == selected }
-            Panel(title = if (sel == null) "Pilih tombol di pratinjau" else "Tombol: ${sel.label}") {
+            Panel(Modifier.fillMaxWidth(), title = if (sel == null) "Pilih tombol di pratinjau" else "Tombol: ${sel.label}") {
                 if (sel != null) {
                     LabeledSlider("Ukuran", sel.sizeDp, 32f..240f, "%.0f dp") { update(sel.copy(sizeDp = it)) }
                     LabeledSlider("Transparansi", sel.opacity, 0.1f..1f, "%.2f") { update(sel.copy(opacity = it)) }
@@ -218,6 +222,31 @@ private fun LayoutEditor(state: AppState) {
                 }
             }
         }
+    }
+    val one = layout.elements.firstOrNull { it.id == selected }
+    BottomBar(left = {
+        Column(Modifier.width(176.dp)) {
+            Text(if (one != null) "${one.label}: ${one.sizeDp.roundToInt()} dp" else "Button Size: ${sizePct.roundToInt()}%", color = Nsc.TextDim, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            if (one != null) FireSlider(one.sizeDp, 32f..240f, { update(one.copy(sizeDp = it)) })
+            else FireSlider(sizePct, 60f..150f, { v ->
+                val f = v / sizePct; sizePct = v; dirty = true
+                layout = layout.copy(elements = layout.elements.map { it.copy(sizeDp = (it.sizeDp * f).coerceIn(28f, 260f)) })
+            })
+        }
+        val op = one?.opacity ?: layout.elements.map { it.opacity }.average().toFloat()
+        Column(Modifier.width(176.dp)) {
+            Text("Button Opacity: ${(op * 100).roundToInt()}%", color = Nsc.TextDim, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            FireSlider(op, 0.1f..1f, { v ->
+                if (one != null) update(one.copy(opacity = v)) else { dirty = true; layout = layout.copy(elements = layout.elements.map { it.copy(opacity = v) }) }
+            })
+        }
+        NscButton(if (edit) "Try Layout" else "Edit Layout", { edit = !edit; selected = null }, height = 40.dp, tint = !edit)
+        NscButton(if (more) "Less" else "More", { more = !more }, height = 40.dp, tint = more)
+        NscButton("Reset Layout", { replace(ControlLayout.default16x10(), true) }, height = 40.dp, tint = true)
+    }, right = {
+        NscButton("Reset", { replace(profiles.load(profileName), false) }, height = 40.dp, enabled = dirty)
+        NscButton("Apply", ::apply, height = 40.dp, primary = true, enabled = dirty || profileName != prefs.activeControlProfile)
+    })
     }
 }
 

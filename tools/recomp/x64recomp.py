@@ -29,6 +29,7 @@ import re
 import pefile
 from capstone import Cs, CS_ARCH_X86, CS_MODE_64
 from capstone import x86_const as X
+from eh_meta import EhMeta, SETJMP_NAMES, THROW_NAMES, KIND as EH_KIND
 
 EXPECTED_SHA256 = "cecf0405b5ac00b9b9c95e8ff594bde5f8543413b6308f74991c701218b20d1e"
 
@@ -123,6 +124,7 @@ class Image:
         # directly after MSVC int3 inter-function padding are accepted as function starts; any other LEA
         # target (jump-table bases, data in .text, mid-function labels) is ignored. See README "M1".
         self.lea_entries = set()
+        pd_starts = [b for b, _ in self.pdata]
         for x in self.pe.sections:
             if not x.Characteristics & 0x20000000:
                 continue
@@ -132,8 +134,16 @@ class Image:
                 if d[i] in (0x48, 0x4C) and d[i + 1] == 0x8D and (d[i + 2] & 0xC7) == 0x05:
                     tgt = sva + i + 7 + struct.unpack_from('<i', d, i + 3)[0]
                     o = tgt - sva
-                    if 1 <= o < len(d) and d[o - 1] == 0xCC and tgt not in self.func_starts:
+                    if not (1 <= o < len(d)) or tgt in self.func_starts:
+                        continue
+                    if d[o - 1] == 0xCC:
                         self.lea_entries.add(tgt)
+                    elif d[o - 1] == 0xC3 and tgt % 16 == 0:
+                        # Packed leaf functions (no int3 padding): accept only if the address is not inside
+                        # another function's .pdata range, i.e. it cannot be a label in the middle of a function.
+                        k = bisect.bisect_right(pd_starts, tgt) - 1
+                        if k < 0 or not (self.pdata[k][0] < tgt < self.pdata[k][1]):
+                            self.lea_entries.add(tgt)
         self.addr_taken |= self.lea_entries
         self.pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_EXPORT']])
         if hasattr(self.pe, 'DIRECTORY_ENTRY_EXPORT'):
@@ -193,6 +203,7 @@ class FuncLifter:
         self.icalls = []          # va call tidak langsung
         self.itails = []          # va jmp tidak langsung (tail call)
         self.bad = {}             # va -> alasan (hanya --partial)
+        self.resume = set()       # label tempat runtime EH/longjmp melanjutkan eksekusi (catch, __except, setjmp)
         self._lin = None
 
     def disasm_at(self, va):
@@ -223,6 +234,15 @@ class FuncLifter:
             IMPORTS_USED.add(self.import_thunk)
             return
         work = [self.entry]
+        if EH is not None:
+            try:
+                eroots, eres = EH.for_function(self.entry)
+            except ValueError as e:
+                raise LiftError(str(e))
+            self.callees |= eroots          # funclet catch/unwind, destruktor, filter -> dilift sebagai fungsi
+            self.resume |= eres
+            self.labels |= eres
+            work += sorted(eres)
         while work:
             va = work.pop()
             while va not in self.insns and va not in self.bad:
@@ -264,10 +284,22 @@ class FuncLifter:
                     break
                 if m.startswith('j'):
                     t = self.imm_target(i)
-                    self.labels.add(t)
-                    work.append(t)
+                    if self.is_internal_jump(t):
+                        self.labels.add(t)
+                        work.append(t)
+                    else:
+                        # conditional tail call (MSVC: jcc straight to another function's entry)
+                        self.callees.add(t)
                 if m == 'call':
                     slot = self.iat_slot(i)
+                    if EH is not None:
+                        imp = slot or (EH.thunk_import(i.operands[0].imm) if i.operands[0].type == X.X86_OP_IMM else None)
+                        if imp and imp[1] in THROW_NAMES:
+                            self.throws = True
+                        if imp and imp[1] in SETJMP_NAMES:
+                            # longjmp kembali ke alamat setelah call setjmp
+                            self.resume.add(i.address + i.size)
+                            self.labels.add(i.address + i.size)
                     if slot:
                         IMPORTS_USED.add(slot)
                     elif i.operands[0].type == X.X86_OP_IMM:
@@ -285,6 +317,16 @@ class FuncLifter:
                             self.tables.add(self.img.code_ptr_slots[t + 8 * q])
                             q += 1
                 va = i.address + i.size
+
+        if EH is not None and getattr(self, 'throws', False):
+            # ThrowInfo yang dilempar fungsi ini (lea ke .rdata): destruktor & copy constructor -> akar
+            for i in list(self.insns.values()):
+                if i.mnemonic == 'lea' and i.operands[1].type == X.X86_OP_MEM and self.md.reg_name(i.operands[1].mem.base) == 'rip':
+                    t = (i.address + i.size + i.operands[1].mem.disp) & 0xFFFFFFFFFFFFFFFF
+                    if not self.img.is_exec(t):
+                        r = EH.throwinfo_roots(t)
+                        if r:
+                            self.callees |= r
 
     # ---------- jump table ----------
     def linear(self):
@@ -408,6 +450,11 @@ class FuncLifter:
         if t < self.entry:
             if self.img.is_entry(t):
                 return False                     # tail call ke awal fungsi yang diketahui
+            rt2 = self.img.func_range(t)
+            if t % 4 == 0 and self.img.code(t - 1, 1)[0] in (0xCC, 0xC3) and not (rt2 and rt2[0] < t < rt2[1]):
+                # tail call ke fungsi leaf: tepat setelah int3/ret (batas fungsi), sejajar 4 (sebagian pustaka
+                # di image ini dikompilasi dengan perataan 4), di luar .pdata lain
+                return False
             raise LiftError(f"Lompatan mundur di fungsi leaf tanpa .pdata {self.entry:#x} -> {t:#x}")
         gap = self.img.code(self.entry, t - self.entry)
         if b'\xcc\xcc' in gap:
@@ -421,6 +468,7 @@ class FuncLifter:
 
 
 KNOWN_ENTRIES = set()
+EH = None
 IMPORTS_USED = set()
 PARTIAL_TRAPS = []
 
@@ -449,6 +497,7 @@ def imp_call(slot, va):
 
 class Emitter:
     def __init__(self, f: FuncLifter):
+        self.amem = None   # operand memori instruksi atomik: get/put diarahkan ke salinan lokal _mv
         self.f = f
         self.out = []
         self.flags_valid = False  # apakah flag dari instruksi sebelumnya dapat dibaca
@@ -492,6 +541,8 @@ class Emitter:
         if op.type == X.X86_OP_IMM:
             return f"(({CTYPE[w]})0x{op.imm & int(MASK[w][:-3], 16):x}ull)"
         if op.type == X.X86_OP_MEM:
+            if op is self.amem:
+                return "_mv"
             return f"rd{op.size * 8}(c, {self.addr(i, op)})"
         raise LiftError("Operand tidak dikenal")
 
@@ -504,6 +555,8 @@ class Emitter:
                 return f"c->r[{idx}] = (uint64_t)(uint32_t)({val});"
             return f"c->r[{idx}] = (c->r[{idx}] & ~{MASK[w]}) | ((uint64_t)({CTYPE[w]})({val}));"
         if op.type == X.X86_OP_MEM:
+            if op is self.amem:
+                return f"_mv = ({CTYPE[op.size * 8]})({val});"
             return f"wr{op.size * 8}(c, {self.addr(i, op)}, ({CTYPE[op.size * 8]})({val}));"
         raise LiftError("Tujuan tidak valid")
 
@@ -554,7 +607,7 @@ class Emitter:
     F_KILL = {'shl', 'shr', 'sar', 'rol', 'ror', 'div', 'idiv', 'call', 'int'}
     F_ZF_ONLY = {'bsr', 'bsf'}
     F_NONE = {'mov', 'movabs', 'movzx', 'movsx', 'movsxd', 'lea', 'push', 'pop', 'not', 'xchg', 'nop', 'ret', 'jmp',
-              'int3', 'cdqe', 'cwde', 'cdq', 'cqo', 'movups', 'movaps', 'movdqu', 'movdqa', 'movsd', 'movss',
+              'int3', 'cdqe', 'cwde', 'cdq', 'cqo', 'movups', 'movaps', 'movupd', 'movapd', 'movdqu', 'movdqa', 'movsd', 'movss',
               'movd', 'movq', 'xorps', 'xorpd', 'pxor', 'andps', 'andpd', 'pand', 'orps', 'orpd', 'por',
               'andnps', 'andnpd', 'pandn', 'lddqu', 'prefetcht0', 'prefetcht1', 'prefetcht2', 'prefetchnta',
               'addss', 'subss', 'mulss', 'divss', 'maxss', 'minss', 'sqrtss', 'addsd', 'subsd', 'mulsd', 'divsd',
@@ -596,6 +649,12 @@ class Emitter:
             return "\n".join(o)
         order = sorted(f.insns)
         self.valid_in = self.flag_dataflow()
+        if f.resume:
+            # Badan fungsi terpisah dari pembungkus yang memasang titik pendaratan (sigsetjmp) untuk runtime EH:
+            # runtime memulihkan konteks guest lalu siglongjmp ke pembungkus, yang masuk lagi ke badan di label resume.
+            o[0] = f"static void b_{f.entry:x}(cpu_t *c, uint64_t _cont) {{"
+            cases = " ".join(f"case 0x{t:x}ull: goto L_{t:x};" for t in sorted(f.resume))
+            o.append(f"  if (_cont) switch (_cont) {{ {cases} default: rt_trapf(c, \"lanjutan EH 0x%llx bukan label resume fungsi 0x{f.entry:x}\", (unsigned long long)_cont); }}")
         for idx, va in enumerate(order):
             i = f.insns[va]
             if va in f.labels:
@@ -625,6 +684,9 @@ class Emitter:
                 o.append(f"  goto L_{va + i.size:x};")
                 f.labels.add(va + i.size)
         o.append("}")
+        if f.resume:
+            o.append(f"void f_{f.entry:x}(cpu_t *c) {{ rt_ehrec _r; rt_eh_link(c, &_r, 0x{f.entry:x}ull); "
+                     f"if (sigsetjmp(_r.jb, 0)) b_{f.entry:x}(c, rt_eh_landed(&_r)); else b_{f.entry:x}(c, 0); rt_eh_unlink(c, &_r); }}")
         return "\n".join(o)
 
     def flag_dataflow(self):
@@ -673,8 +735,8 @@ class Emitter:
     def sse(self, i, m, ops):
         """Pemindahan data & operasi bitwise SSE (tanpa aritmetika float): hasil bit-per-bit pasti."""
         d, sx = (self.xr(ops[0]), self.xr(ops[1])) if len(ops) == 2 else (None, None)
-        if m in ('movups', 'movdqu', 'lddqu', 'movaps', 'movdqa'):
-            al = m in ('movaps', 'movdqa')
+        if m in ('movups', 'movdqu', 'lddqu', 'movaps', 'movdqa', 'movupd', 'movapd'):   # *pd = *ps untuk pemindahan (bit sama)
+            al = m in ('movaps', 'movdqa', 'movapd')
             if d is not None and sx is not None:
                 return f"c->x[{d}][0] = c->x[{sx}][0]; c->x[{d}][1] = c->x[{sx}][1];"
             if d is not None and ops[1].type == X.X86_OP_MEM:
@@ -862,17 +924,51 @@ class Emitter:
         return f"c->r[0] = (c->r[0] & ~{MASK[w]}) | (uint64_t)({CTYPE[w]})({v});"
 
     def one(self, i, m, ops):
+        memops = [o for o in ops if o.type == X.X86_OP_MEM]
+        if (m.startswith('lock ') or (m == 'xchg' and memops)) and self.amem is None:
+            return self.atomic(i, m[5:] if m.startswith('lock ') else m, ops, memops)
+        return self.one_plain(i, m, ops)
+
+    def atomic(self, i, m, ops, memops):
+        """Read-modify-write atomik (prefiks lock, atau xchg dengan memori yang selalu terkunci di x86).
+        Badan instruksi biasa dijalankan atas salinan lokal _mv di dalam loop compare-and-swap; register umum
+        dipulihkan sebelum percobaan ulang, jadi efek ke register/flag hanya berasal dari percobaan yang berhasil.
+        Mode halaman: RT_CAS selalu berhasil (satu thread, sama dengan sebelumnya). Mode identity: atomik nyata
+        (CAS seq_cst, full barrier seperti lock x86)."""
+        if m not in ('add', 'sub', 'and', 'or', 'xor', 'inc', 'dec', 'cmpxchg', 'xadd', 'bts', 'btr', 'btc', 'neg', 'not', 'xchg'):
+            raise LiftError(f"Instruksi tidak didukung: {i.address:#x} lock {m}")
+        if len(memops) != 1:
+            raise LiftError(f"lock {m} tanpa tepat satu operand memori di {i.address:#x}")
+        mo = memops[0]
+        if m in ('bts', 'btr', 'btc') and ops[1].type == X.X86_OP_REG:
+            # string bit: alamat byte = ea + (offset bertanda >> 3); atomik pada satu byte.
+            w = ops[0].size * 8
+            fn = {'bts': 'RT_AOR8', 'btr': 'RT_AANDN8', 'btc': 'RT_AXOR8'}[m]
+            self.flags_valid = False
+            return (f"{{ int64_t _o = (int64_t)({STYPE[w]}){self.get(i, ops[1])}; uint64_t _p = {self.addr(i, mo)} + (uint64_t)(_o >> 3); "
+                    f"unsigned _k = (unsigned)(_o & 7); uint8_t _v = {fn}(c, _p, (uint8_t)(1u << _k)); c->cf = (_v >> _k) & 1; }}")
+        T = CTYPE[mo.size * 8]
+        ea = self.addr(i, mo)
+        self.amem = mo
+        try:
+            body = self.one_plain(i, m, ops)
+        finally:
+            self.amem = None
+        return (f"{{ uint64_t _ea = {ea}; {T} _mo = ({T})RT_ALD(c, _ea, sizeof({T})), _mv; uint64_t _rs[16]; "
+                f"memcpy(_rs, c->r, sizeof _rs); for (;;) {{ _mv = _mo; {body} "
+                f"if (RT_CAS(c, _ea, &_mo, _mv, sizeof({T}))) break; memcpy(c->r, _rs, sizeof _rs); }} }}")
+
+    def one_plain(self, i, m, ops):
         w = ops[0].size * 8 if ops else 0
-        if m.startswith('lock '):
-            # Satu thread guest: atomik = operasi read-modify-write biasa (perlu atomik nyata saat multi-thread).
-            m = m[5:]
-            if m not in ('add', 'sub', 'and', 'or', 'xor', 'inc', 'dec', 'cmpxchg', 'xadd', 'bts', 'btr', 'btc', 'neg', 'not'):
-                raise LiftError(f"Instruksi tidak didukung: {i.address:#x} lock {m}")
-        if m in ('movups', 'movdqu', 'lddqu', 'movaps', 'movdqa', 'movss', 'movd', 'movq', 'xorps', 'xorpd', 'pxor',
+        if m in ('movups', 'movdqu', 'lddqu', 'movaps', 'movdqa', 'movupd', 'movapd', 'movss', 'movd', 'movq', 'xorps', 'xorpd', 'pxor',
                  'andps', 'andpd', 'pand', 'orps', 'orpd', 'por', 'andnps', 'andnpd', 'pandn') or (m == 'movsd' and ops):
             return self.sse(i, m, ops)
         if m.startswith('prefetch'):
             return ""                                # hint cache, tanpa efek semantik
+        if m in ('mfence', 'lfence', 'sfence'):
+            return "RT_MFENCE();"                    # barrier penuh di ARM64 (dmb ish); no-op di mode satu thread
+        if m == 'pause':
+            return ""                                # hint spin-wait
         if m in self.PACKED:
             return self.packed(i, m, ops)
         if (m[-2:] in ('ss', 'sd') and m[:-2] in self.FPOPS) or m in (
@@ -1153,6 +1249,8 @@ class Emitter:
         if m in self.COND:
             self.need_flags(i)
             t = self.f.imm_target(i)
+            if t not in self.f.labels:
+                return f"if ({self.COND[m]}) {{ f_{t:x}(c); return; }}"
             return f"if ({self.COND[m]}) goto L_{t:x};"
         raise LiftError(f"Instruksi tidak didukung: {i.address:#x} {m} {i.op_str}")
 
@@ -1191,6 +1289,8 @@ def main():
     exe, out = args[0], args[1]
     roots = [int(a, 16) for a in args[2:]] + extra_roots
     img = Image(exe, any_pe)
+    global EH
+    EH = EhMeta(img) if img.pe.OPTIONAL_HEADER.DATA_DIRECTORY[3].Size else None
     md = Cs(CS_ARCH_X86, CS_MODE_64)
     md.detail = True
     KNOWN_ENTRIES.update(roots)
@@ -1292,6 +1392,15 @@ def main():
             fo.write(f'  {{0x{va:x}ull, "{sl[0]}!{sl[1]}", {imp_symbol(sl)}}},\n')
         fo.write("  {0, 0, 0}\n};\n")
         fo.write(f"#define NFUNCS {len(all_entries)}\n#define NIMPORTS {len(iat)}\n")
+        # Untuk runtime EH (rt_eh.c): letak .pdata dan jenis setiap handler bahasa di image asli.
+        ex = img.pe.OPTIONAL_HEADER.DATA_DIRECTORY[3]
+        fo.write(f"const rt_eh_image_t rt_eh_image = {{0x{img.base:x}ull, 0x{img.pe.OPTIONAL_HEADER.SizeOfImage:x}u, "
+                 f"0x{img.base + ex.VirtualAddress:x}ull, {ex.Size // 12}u}};\n")
+        hk = sorted(EH.handler_kind.items()) if EH else []
+        fo.write(f"const unsigned rt_eh_nkinds = {len(hk)};\nconst rt_eh_kind_t rt_eh_kinds[] = {{\n")
+        for va, k in hk:
+            fo.write(f"  {{0x{va:x}ull, {EH_KIND.get(k, 255)}}},\n")
+        fo.write("  {0, 0}\n};\n")
         fo.write("""
 void recomp_init(cpu_t *c) {
     (void)c;

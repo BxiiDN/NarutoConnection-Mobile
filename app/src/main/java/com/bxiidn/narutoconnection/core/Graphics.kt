@@ -1,58 +1,61 @@
 package com.bxiidn.narutoconnection.core
 
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 /**
- * Graphics options. Every option states whether a real implementation exists today in the native
- * Vulkan renderer (engine/render). Options without an implementation stay locked with a reason.
+ * The graphics settings as one value, so the Graphics screen can edit a draft and write it with "Apply".
+ * Every field here is consumed by the native Vulkan renderer (engine/render). Options the renderer does
+ * not have are listed in [NOT_IMPLEMENTED] and shown as locked; they are never stored or pretended.
  */
-data class GraphicsOption(
-    val id: String,
-    val label: String,
-    val choices: List<String>,
-    val hemat: String,
-    val seimbang: String,
-    val kualitas: String,
-    val available: Boolean,
-    val reason: String,
-)
-
-object GraphicsCatalog {
-    private const val NOT_IN_RENDERER = "Belum diimplementasikan di renderer Vulkan native; opsi dibuka setelah fiturnya ada dan teruji."
-
-    /** Options with available=true are persisted in Prefs and applied by the native renderer. */
-    val options = listOf(
-        GraphicsOption("renderScale", "Render scale", listOf("50%", "67%", "75%", "100%"), "50%", "75%", "100%", true,
-            "Target internal = viewport 16:10 x skala, lalu di-blit ke layar."),
-        GraphicsOption("fps", "Batas FPS", listOf("30", "60"), "30", "60", "60", true,
-            "VSync FIFO + pembatas waktu frame. FPS di atas 60 tidak ditawarkan."),
-        GraphicsOption("texture", "Kualitas tekstur", listOf("Rendah", "Sedang", "Tinggi"), "Rendah", "Sedang", "Tinggi", true,
-            "Rendah/Sedang membuang 2/1 level mip teratas saat unggah (hemat VRAM)."),
-        GraphicsOption("aspect", "Rasio layar", listOf("16:10", "Penuh"), "16:10", "16:10", "16:10", true,
-            "16:10: viewport 16:10 dengan bingkai bila rasio layar berbeda (Pad 6 = 16:10, tanpa bingkai)."),
-        GraphicsOption("aniso", "Anisotropic filtering", listOf("1x", "2x", "4x", "8x", "16x"), "2x", "4x", "8x", false, NOT_IN_RENDERER),
-        GraphicsOption("aa", "Anti-aliasing", listOf("Mati", "FXAA", "MSAA 2x", "MSAA 4x"), "Mati", "FXAA", "MSAA 2x", false, NOT_IN_RENDERER),
-        GraphicsOption("shadow", "Bayangan", listOf("Mati", "Rendah", "Sedang", "Tinggi"), "Rendah", "Sedang", "Tinggi", false, NOT_IN_RENDERER),
-        GraphicsOption("effects", "Efek", listOf("Rendah", "Sedang", "Tinggi"), "Rendah", "Sedang", "Tinggi", false, NOT_IN_RENDERER),
-        GraphicsOption("motionBlur", "Motion blur", listOf("Mati", "Nyala"), "Mati", "Mati", "Nyala", false, NOT_IN_RENDERER),
-        GraphicsOption("bloom", "Bloom", listOf("Mati", "Nyala"), "Mati", "Nyala", "Nyala", false, NOT_IN_RENDERER),
-        GraphicsOption("shaderCache", "Shader cache", listOf("Nyala"), "Nyala", "Nyala", "Nyala", true,
-            "VkPipelineCache disimpan per driver di folder cache shader dan dimuat ulang saat renderer dibuat."),
-    )
-
-    fun current(id: String, p: Prefs): String = when (id) {
-        "renderScale" -> "${(p.renderScale * 100).toInt()}%"
-        "fps" -> p.fpsCap.toString()
-        "texture" -> listOf("Rendah", "Sedang", "Tinggi")[p.textureQuality]
-        "aspect" -> if (p.aspect16x10) "16:10" else "Penuh"
-        "shaderCache" -> "Nyala"
-        else -> ""
+data class GraphicsDraft(
+    val renderScale: Float,
+    val fpsCap: Int,
+    val textureQuality: Int,
+    val aspect16x10: Boolean,
+    val anisotropy: Int,
+    val fxaa: Boolean,
+    val shadowQuality: Int,
+    val effectsQuality: Int,
+    val bloom: Boolean,
+    val sharpen: Float,
+) {
+    fun save(p: Prefs) {
+        p.renderScale = renderScale; p.fpsCap = fpsCap; p.textureQuality = textureQuality; p.aspect16x10 = aspect16x10
+        p.anisotropy = anisotropy; p.fxaa = fxaa; p.shadowQuality = shadowQuality; p.effectsQuality = effectsQuality
+        p.bloom = bloom; p.sharpen = sharpen
     }
 
-    fun apply(id: String, choice: String, p: Prefs) {
-        when (id) {
-            "renderScale" -> p.renderScale = choice.removeSuffix("%").toFloat() / 100f
-            "fps" -> p.fpsCap = choice.toInt()
-            "texture" -> p.textureQuality = listOf("Rendah", "Sedang", "Tinggi").indexOf(choice).coerceAtLeast(0)
-            "aspect" -> p.aspect16x10 = choice == "16:10"
+    /** Name of the preset these values equal, or "Custom". The aspect ratio is a screen choice, not a quality one. */
+    val presetName: String
+        get() = PRESETS.entries.firstOrNull { (_, v) -> v.copy(aspect16x10 = aspect16x10).sameAs(this) }?.key ?: CUSTOM
+
+    private fun sameAs(o: GraphicsDraft) = abs(renderScale - o.renderScale) < 0.005f && abs(sharpen - o.sharpen) < 0.005f &&
+        copy(renderScale = 0f, sharpen = 0f) == o.copy(renderScale = 0f, sharpen = 0f)
+
+    companion object {
+        const val CUSTOM = "Custom"
+
+        /** "Balanced" equals the defaults in [Prefs], so an existing install keeps its picture. */
+        val PRESETS: Map<String, GraphicsDraft> = linkedMapOf(
+            "Performance" to GraphicsDraft(0.5f, 30, 0, true, 2, true, 1, 0, false, 0f),
+            "Balanced" to GraphicsDraft(0.75f, 60, 1, true, 4, true, 2, 1, true, 0f),
+            "Quality" to GraphicsDraft(0.9f, 60, 2, true, 8, true, 2, 2, true, 0.25f),
+            "Ultra" to GraphicsDraft(1.0f, 60, 2, true, 16, true, 3, 2, true, 0.35f),
+        )
+        val DEFAULT = PRESETS.getValue("Balanced")
+
+        fun load(p: Prefs) = GraphicsDraft(p.renderScale, p.fpsCap, p.textureQuality, p.aspect16x10, p.anisotropy, p.fxaa,
+            p.shadowQuality, p.effectsQuality, p.bloom, p.sharpen)
+
+        /** Requested often, but with no implementation in the renderer yet. */
+        val NOT_IMPLEMENTED = listOf("Lighting Quality", "Volumetric Effects", "Ambient Occlusion", "Depth of Field", "Motion Blur")
+
+        /** Internal target of the renderer for a screen of [w] x [h] pixels: the 16:10 (or full) viewport times the scale. */
+        fun internalSize(w: Int, h: Int, aspect16x10: Boolean, scale: Float): Pair<Int, Int> {
+            var vw = maxOf(w, h); var vh = minOf(w, h)
+            if (aspect16x10) { if (vw * 10 > vh * 16) vw = vh * 16 / 10 else vh = vw * 10 / 16 }
+            return (vw * scale).roundToInt() to (vh * scale).roundToInt()
         }
     }
 }

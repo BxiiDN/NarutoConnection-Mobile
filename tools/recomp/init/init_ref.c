@@ -61,12 +61,21 @@ int main(int argc, char **argv) {
     uint8_t *img = mmap((void *)base, sizeimg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
     if (img != (void *)base) { perror("mmap image"); return 2; }
     const uint8_t *sh = oh + opt;
+    /* Windows maps the PE headers (SizeOfHeaders) read-only at ImageBase; the CRT reads them in
+       __scrt_is_nonwritable_in_current_image before calling the TLS init callback (DLL_THREAD_ATTACH). */
+    uint32_t soh = le32(oh + 60);
+    memcpy(img, FB, soh);
     for (int i = 0; i < ns; i++, sh += 40) { uint32_t vsz = le32(sh + 8), rva = le32(sh + 12), rsz = le32(sh + 16), rp = le32(sh + 20); memcpy(img + rva, FB + rp, rsz < vsz ? rsz : vsz); }
     if (mmap((void *)G_TEB, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void *)G_TEB ||
         mmap((void *)G_STACK_LO, G_STACK_HI - G_STACK_LO, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void *)G_STACK_LO) { perror("mmap teb/stack"); return 2; }
     const char *lim = getenv("NSCM_XC_LIMIT");
     w32_config_t cfg = { 8, 0x1000, 0xF00, lim ? strtoll(lim, 0, 0) : -1 };
     if (w32_ref_init(&cfg, G_SP_TOP)) { perror("arena"); return 2; }
+    {   /* akar game = folder exe (atau NSCM_GAME_ROOT); folder save = NSCM_SAVE_DIR (tanpa: tidak ada folder tulis) */
+        void w32_fs_config(const char *, const char *) __attribute__((weak)); char root[1024]; const char *r = getenv("NSCM_GAME_ROOT");
+        if (r) snprintf(root, sizeof root, "%s", r); else { snprintf(root, sizeof root, "%s", argv[1]); char *sl = strrchr(root, '/'); if (sl) *sl = 0; else snprintf(root, sizeof root, "."); }
+        if (w32_fs_config) w32_fs_config(root, getenv("NSCM_SAVE_DIR"));
+    }
     int nimp = w32_ref_bind(base, rva2p, le32(oh + 112 + 8));
     fprintf(stderr, "slot IAT: %d\n", nimp);
     FILE *f = fopen(sites, "r"); uint64_t sv[256]; int nsv = 0;
@@ -74,12 +83,14 @@ int main(int argc, char **argv) {
     while (nsv < 256 && fscanf(f, "%llx%*[^\n]", (unsigned long long *)&sv[nsv]) == 1) nsv++;
     fclose(f);
     if (w32_ref_patch_cpu(sv, nsv)) { fprintf(stderr, "daftar cpuid tidak cocok dengan byte image\n"); return 2; }
-    if (start) {   /* titik henti di WinMain */
+    /* NSCM_PAST_WINMAIN=1: lanjut ke dalam WinMain (survei dependensi; berhenti di impor pertama yang belum ada) */
+    if (start && !getenv("NSCM_PAST_WINMAIN")) {   /* titik henti di WinMain */
         uint8_t *p = img + (WINMAIN_VA - base); uint64_t a = (uint64_t)(uintptr_t)stop_stub;
         p[0] = 0x48; p[1] = 0xB8; memcpy(p + 2, &a, 8); p[10] = 0xFF; p[11] = 0xE0; g_stop_va = WINMAIN_VA;
     }
     sh = oh + opt;
     for (int i = 0; i < ns; i++, sh += 40) if (le32(sh + 36) & 0x20000000u) mprotect(img + le32(sh + 12), (le32(sh + 8) + 4095) & ~4095u, PROT_READ | PROT_EXEC);
+    mprotect(img, (soh + 4095) & ~4095u, PROT_READ);
     teb_setup(&S);
     if (syscall(SYS_arch_prctl, ARCH_SET_GS, G_TEB)) { perror("arch_prctl"); return 2; }
     if (start) {

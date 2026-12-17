@@ -28,7 +28,7 @@
     X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkAllocateDescriptorSets) X(vkFreeDescriptorSets)                         \
     X(vkUpdateDescriptorSets) X(vkCreateSampler) X(vkDestroySampler) X(vkCmdBeginRenderPass)                 \
     X(vkCmdEndRenderPass) X(vkCmdBindPipeline) X(vkCmdBindVertexBuffers) X(vkCmdBindIndexBuffer)             \
-    X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdDrawIndexed) X(vkCmdSetViewport)                 \
+    X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdDrawIndexed) X(vkCmdDraw) X(vkCmdSetViewport)                 \
     X(vkCmdSetScissor) X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer)           \
     X(vkCmdBlitImage) X(vkCmdClearColorImage) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR)               \
     X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)
