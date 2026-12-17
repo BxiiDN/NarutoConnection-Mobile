@@ -247,7 +247,7 @@ fun <T> SelectBox(choices: List<Choice<T>>, selected: T, onSelect: (T) -> Unit, 
 fun FireSlider(value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit, modifier: Modifier = Modifier, steps: Int = 0, enabled: Boolean = true) {
     val colors = SliderDefaults.colors(thumbColor = Nsc.Orange, activeTrackColor = Nsc.Orange, inactiveTrackColor = Color(0xFF30323A))
     Slider(
-        value, onChange, modifier.height(30.dp), enabled, range, steps, colors = colors,
+        value = value, onValueChange = onChange, modifier = modifier.height(30.dp), enabled = enabled, colors = colors, steps = steps, valueRange = range,
         thumb = { Box(Modifier.size(20.dp).background(Nsc.Orange.copy(alpha = if (enabled) 1f else 0.4f), CircleShape)) },
         track = {
             val f = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
